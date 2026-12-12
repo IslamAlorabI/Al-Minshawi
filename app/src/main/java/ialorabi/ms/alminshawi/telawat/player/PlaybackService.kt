@@ -3,6 +3,7 @@ package ialorabi.ms.alminshawi.telawat.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -57,13 +58,14 @@ class PlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var downloadJob: Job? = null
-    private var currentDownloadingSurahId: Int? = null
+    @Volatile private var currentDownloadingSurahId: Int? = null
     private var isSkipping = false
     private var isAutoPlayTransitioning = false
     private var playDownloadOriginalItem: MediaItem? = null
     private var playDownloadOriginalPosition = 0L
     private val manualDownloadJobs = mutableMapOf<Int, Job>()
     private val cancelledManualDownloads = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val playDownloadsBeingCancelled = mutableSetOf<Int>()
     private val downloadQueue = mutableListOf<Surah>()
 
     companion object {
@@ -93,6 +95,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val prefs by lazy { getSharedPreferences("player_prefs", MODE_PRIVATE) }
+    private val localizedContext get() = ContextCompat.getContextForLanguage(this)
 
     private fun getArtworkUri(): android.net.Uri? {
         return ArtworkHelper.getArtworkUri(this)
@@ -101,22 +104,23 @@ class PlaybackService : MediaLibraryService() {
     private fun minutesLeft(remainingMs: Long): Long = (remainingMs + 59_999) / 60_000
 
     private fun sleepTimerLabel(): String? = when {
-        SleepTimer.endOfSurah.value -> getString(R.string.sleep_timer_notification_end_of_surah)
-        SleepTimer.remainingMs.value > 0 -> getString(R.string.sleep_timer_notification_minutes, minutesLeft(SleepTimer.remainingMs.value).toInt())
+        SleepTimer.endOfSurah.value -> localizedContext.getString(R.string.sleep_timer_notification_end_of_surah)
+        SleepTimer.remainingMs.value > 0 -> localizedContext.getString(R.string.sleep_timer_notification_minutes, minutesLeft(SleepTimer.remainingMs.value).toInt())
         else -> null
     }
 
     private fun buildMediaItem(surah: Surah): MediaItem {
-        val localizedNames = resources.getStringArray(R.array.surah_names)
+        val localizedNames = localizedContext.resources.getStringArray(R.array.surah_names)
         val name = localizedNames.getOrElse(surah.id - 1) { surah.name }
-        val prefix = getString(R.string.surah_prefix)
+        val prefix = localizedContext.getString(R.string.surah_prefix)
         val title = "$prefix $name (${surah.id})"
-        val sheikh = getString(R.string.sheikh_name)
+        val sheikh = localizedContext.getString(R.string.sheikh_name)
         val artist = sleepTimerLabel()?.let { "$sheikh · $it" } ?: sheikh
 
         return MediaItem.Builder()
             .setMediaId(surah.id.toString())
             .setUri(surah.url)
+            .setCustomCacheKey(surah.cacheKey)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
@@ -142,15 +146,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun buildBrowsableSurahItem(surah: Surah): MediaItem {
-        val localizedNames = resources.getStringArray(R.array.surah_names)
+        val localizedNames = localizedContext.resources.getStringArray(R.array.surah_names)
         val name = localizedNames.getOrElse(surah.id - 1) { surah.name }
-        val prefix = getString(R.string.surah_prefix)
+        val prefix = localizedContext.getString(R.string.surah_prefix)
         val title = "$prefix $name (${surah.id})"
-        val artist = getString(R.string.sheikh_name)
+        val artist = localizedContext.getString(R.string.sheikh_name)
         val downloadStatus = if (AudioCache.isSurahCached(surah)) {
-            "✓ ${getString(R.string.filter_downloaded)}"
+            "✓ ${localizedContext.getString(R.string.filter_downloaded)}"
         } else {
-            "✕ ${getString(R.string.filter_not_downloaded)}"
+            "✕ ${localizedContext.getString(R.string.filter_not_downloaded)}"
         }
 
         return MediaItem.Builder()
@@ -191,14 +195,20 @@ class PlaybackService : MediaLibraryService() {
 
     // resume = false starts from the beginning (used by auto-play)
     fun downloadAndPlay(player: Player, surah: Surah, resume: Boolean = true) {
+        if (isManualDownloadPending(surah.id) || surah.id in playDownloadsBeingCancelled) {
+            isSkipping = false
+            isAutoPlayTransitioning = false
+            return
+        }
+        if (surah.id == currentDownloadingSurahId) return
         saveResumePosition(player)
         val previousDownloadingSurahId = currentDownloadingSurahId
-        downloadJob?.cancel()
+        currentDownloadingSurahId = null
         if (previousDownloadingSurahId != null) {
-            PlaybackStore.removeDownload(previousDownloadingSurahId)
+            cleanUpPlayDownload(previousDownloadingSurahId, downloadJob)
             PlaybackStore.setPlayDownload(null)
         }
-        currentDownloadingSurahId = null
+        downloadJob = null
 
         if (AudioCache.isSurahCached(surah)) {
             playDownloadOriginalItem = null
@@ -208,11 +218,11 @@ class PlaybackService : MediaLibraryService() {
         }
 
         try {
-            AudioCache.cache.removeResource(surah.url)
+            AudioCache.cache.removeResource(surah.cacheKey)
         } catch (_: Exception) {}
 
         val downloadingTitle = getLocalizedSurahName(surah)
-        val downloadingArtist = getString(R.string.widget_downloading_status)
+        val downloadingArtist = localizedContext.getString(R.string.widget_downloading_status)
 
         // When one play download replaces another, keep the item from before the first one
         if (previousDownloadingSurahId == null) {
@@ -257,7 +267,10 @@ class PlaybackService : MediaLibraryService() {
                     .setCache(c)
                     .setUpstreamDataSourceFactory(httpFactory)
                     .createDataSource()
-                val dataSpec = DataSpec(surah.url.toUri())
+                val dataSpec = DataSpec.Builder()
+                    .setUri(surah.url.toUri())
+                    .setKey(surah.cacheKey)
+                    .build()
                 val progressListener = CacheWriter.ProgressListener { requestLength, bytesCached, _ ->
                     if (currentDownloadingSurahId != surah.id) {
                         throw CancellationException("Play download cancelled")
@@ -272,7 +285,7 @@ class PlaybackService : MediaLibraryService() {
                     try {
                         val writer = CacheWriter(dataSource, dataSpec, null, progressListener)
                         runInterruptible { writer.cache() }
-                        return@withContext true
+                        return@withContext AudioCache.hasCompleteData(surah)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         lastError = e
@@ -286,11 +299,7 @@ class PlaybackService : MediaLibraryService() {
             }
             currentDownloadingSurahId = null
             if (success) {
-                AudioCache.markDownloaded(surah.id)
-                _mediaSession?.let { session ->
-                    session.notifyChildrenChanged(BROWSE_ALL_SURAHS, SurahRepository.surahs.size, null)
-                    session.notifyChildrenChanged("$BROWSE_JUZ_PREFIX${surah.juz}", SurahRepository.surahs.count { it.juz == surah.juz }, null)
-                }
+                markSurahDownloaded(surah)
             }
             PlaybackStore.removeDownload(surah.id)
             PlaybackStore.setPlayDownload(null)
@@ -325,22 +334,54 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun markSurahDownloaded(surah: Surah) {
+        AudioCache.markDownloaded(surah.id)
+        PlaybackStore.setDownloadFailed(surah.id, false)
+        _mediaSession?.let { session ->
+            session.notifyChildrenChanged(BROWSE_ALL_SURAHS, SurahRepository.surahs.size, null)
+            for (juz in SurahRepository.juzRange(surah)) {
+                session.notifyChildrenChanged(
+                    "$BROWSE_JUZ_PREFIX$juz",
+                    SurahRepository.surahsInJuz(juz).size,
+                    null
+                )
+            }
+        }
+    }
+
+    private fun isManualDownloadPending(surahId: Int): Boolean =
+        surahId in manualDownloadJobs || downloadQueue.any { it.id == surahId }
+
+    private fun canQueueDownload(surah: Surah): Boolean =
+        !isManualDownloadPending(surah.id) && surah.id != currentDownloadingSurahId &&
+            surah.id !in playDownloadsBeingCancelled && !AudioCache.isSurahCached(surah)
+
+    private fun hasDownloadSpace(estimatedBytes: Long): Boolean {
+        val availableBytes = AudioCache.availableDownloadBytes()
+        return availableBytes > 0 && estimatedBytes <= availableBytes
+    }
+
     // A whole juz is queued at once, so it skips the 10-download limit for single taps
     private fun downloadJuz(juz: Int) {
-        SurahRepository.surahs
-            .filter { juz in SurahRepository.juzRange(it) }
-            .filter { !AudioCache.isSurahCached(it) && it.id != currentDownloadingSurahId }
-            .forEach { downloadSurahInBackground(it, enforceQueueLimit = false) }
+        val missing = SurahRepository.surahsInJuz(juz).filter(::canQueueDownload)
+        if (missing.isEmpty()) return
+        if (!hasDownloadSpace(missing.sumOf { RemoteSizes.knownSize(it) ?: 0L })) {
+            missing.forEach { PlaybackStore.setDownloadFailed(it.id, true) }
+            PlaybackStore.emit(PlaybackStore.Event.STORAGE_LOW)
+            return
+        }
+        missing.forEach { downloadSurahInBackground(it, enforceQueueLimit = false) }
     }
 
     fun downloadSurahInBackground(surah: Surah, enforceQueueLimit: Boolean = true) {
-        if (manualDownloadJobs.containsKey(surah.id) || downloadQueue.any { it.id == surah.id }) return
+        if (!canQueueDownload(surah)) return
         
         val totalCount = manualDownloadJobs.size + downloadQueue.size
         if (enforceQueueLimit && totalCount >= 10) {
             PlaybackStore.emit(PlaybackStore.Event.QUEUE_LIMIT_REACHED)
             return
         }
+        PlaybackStore.setDownloadFailed(surah.id, false)
         
         if (manualDownloadJobs.size >= MAX_PARALLEL_DOWNLOADS) {
             downloadQueue.add(surah)
@@ -355,9 +396,13 @@ class PlaybackService : MediaLibraryService() {
         val c = AudioCache.cache
         manualDownloadJobs[surah.id] = serviceScope.launch {
             PlaybackStore.setDownloadProgress(surah.id, 0.001f)
+            if (!hasDownloadSpace(RemoteSizes.knownSize(surah) ?: 0L)) {
+                finishManualDownload(surah, success = false, storageLow = true)
+                return@launch
+            }
             val success = withContext(Dispatchers.IO) {
                 try {
-                    c.removeResource(surah.url)
+                    c.removeResource(surah.cacheKey)
                 } catch (_: Exception) {}
                 val httpFactory = DefaultHttpDataSource.Factory()
                     .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
@@ -366,7 +411,10 @@ class PlaybackService : MediaLibraryService() {
                     .setCache(c)
                     .setUpstreamDataSourceFactory(httpFactory)
                     .createDataSource()
-                val dataSpec = DataSpec(surah.url.toUri())
+                val dataSpec = DataSpec.Builder()
+                    .setUri(surah.url.toUri())
+                    .setKey(surah.cacheKey)
+                    .build()
                 val progressListener = CacheWriter.ProgressListener { requestLength, bytesCached, _ ->
                     if (cancelledManualDownloads.contains(surah.id)) {
                         throw CancellationException("Manual download cancelled")
@@ -379,10 +427,11 @@ class PlaybackService : MediaLibraryService() {
                 }
                 var lastError: Exception? = null
                 for (attempt in 1..MAX_DOWNLOAD_RETRIES) {
+                    if (!hasDownloadSpace(0L)) return@withContext false
                     try {
                         val writer = CacheWriter(dataSource, dataSpec, null, progressListener)
                         runInterruptible { writer.cache() }
-                        return@withContext true
+                        return@withContext AudioCache.hasCompleteData(surah)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         lastError = e
@@ -394,22 +443,24 @@ class PlaybackService : MediaLibraryService() {
                 lastError?.printStackTrace()
                 false
             }
-            manualDownloadJobs.remove(surah.id)
-            if (!cancelledManualDownloads.remove(surah.id)) {
-                if (success) {
-                    AudioCache.markDownloaded(surah.id)
-                    _mediaSession?.let { session ->
-                        session.notifyChildrenChanged(BROWSE_ALL_SURAHS, SurahRepository.surahs.size, null)
-                        session.notifyChildrenChanged("$BROWSE_JUZ_PREFIX${surah.juz}", SurahRepository.surahs.count { it.juz == surah.juz }, null)
-                    }
-                }
-                PlaybackStore.removeDownload(surah.id)
-                if (!success) {
-                    PlaybackStore.emit(PlaybackStore.Event.DOWNLOAD_FAILED)
-                }
+            if (surah.id !in cancelledManualDownloads) {
+                finishManualDownload(surah, success, storageLow = !success && !hasDownloadSpace(0L))
             }
-            processNextInQueue()
         }
+    }
+
+    private fun finishManualDownload(surah: Surah, success: Boolean, storageLow: Boolean) {
+        manualDownloadJobs.remove(surah.id)
+        if (success) {
+            markSurahDownloaded(surah)
+        } else {
+            PlaybackStore.setDownloadFailed(surah.id, true)
+            PlaybackStore.emit(
+                if (storageLow) PlaybackStore.Event.STORAGE_LOW else PlaybackStore.Event.DOWNLOAD_FAILED
+            )
+        }
+        PlaybackStore.removeDownload(surah.id)
+        processNextInQueue()
     }
 
     fun cancelManualDownload(surahId: Int) {
@@ -420,19 +471,19 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        val job = manualDownloadJobs.remove(surahId)
-        if (job != null) {
-            cancelledManualDownloads.add(surahId)
+        val job = manualDownloadJobs[surahId]
+        if (job != null && cancelledManualDownloads.add(surahId)) {
             val surah = SurahRepository.surahs.find { it.id == surahId }
             serviceScope.launch {
                 job.cancelAndJoin()
-                cancelledManualDownloads.remove(surahId)
                 if (surah != null) {
                     try {
-                        withContext(Dispatchers.IO) { AudioCache.cache.removeResource(surah.url) }
+                        withContext(Dispatchers.IO) { AudioCache.cache.removeResource(surah.cacheKey) }
                     } catch (_: Exception) {}
                     AudioCache.unmarkDownloaded(surah.id)
                 }
+                cancelledManualDownloads.remove(surahId)
+                manualDownloadJobs.remove(surahId)
                 PlaybackStore.removeDownload(surahId)
                 processNextInQueue()
             }
@@ -446,14 +497,23 @@ class PlaybackService : MediaLibraryService() {
         currentDownloadingSurahId = null
         isSkipping = false
         _mediaSession?.player?.let { restoreItemBeforePlayDownload(it) }
-        PlaybackStore.removeDownload(surahId)
         PlaybackStore.setPlayDownload(null)
+        cleanUpPlayDownload(surahId, job)
+    }
+
+    private fun cleanUpPlayDownload(surahId: Int, job: Job?) {
+        playDownloadsBeingCancelled.add(surahId)
+        job?.cancel()
         val surah = SurahRepository.surahs.find { it.id == surahId }
         serviceScope.launch {
-            job?.cancelAndJoin()
-            // A progress update can land between the cancel and the join
+            job?.join()
+            if (surah != null) {
+                try {
+                    withContext(Dispatchers.IO) { AudioCache.cache.removeResource(surah.cacheKey) }
+                } catch (_: java.io.IOException) {}
+            }
+            playDownloadsBeingCancelled.remove(surahId)
             PlaybackStore.removeDownload(surahId)
-            if (surah != null) withContext(Dispatchers.IO) { AudioCache.cache.removeResource(surah.url) }
         }
     }
 
@@ -469,9 +529,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun getLocalizedSurahName(surah: Surah): String {
-        val localizedNames = resources.getStringArray(R.array.surah_names)
+        val localizedNames = localizedContext.resources.getStringArray(R.array.surah_names)
         val name = localizedNames.getOrElse(surah.id - 1) { surah.name }
-        val prefix = getString(R.string.surah_prefix)
+        val prefix = localizedContext.getString(R.string.surah_prefix)
         return "$prefix $name (${surah.id})"
     }
 
@@ -488,7 +548,7 @@ class PlaybackService : MediaLibraryService() {
     // Same as the in-app buttons: download first if needed, then play
     private fun skipToSurah(player: Player, target: Surah?) {
         if (target == null || isSkipping) return
-        if (manualDownloadJobs.containsKey(target.id) || downloadQueue.any { it.id == target.id }) return
+        if (isManualDownloadPending(target.id)) return
         isSkipping = true
         downloadAndPlay(player, target)
     }
@@ -524,13 +584,13 @@ class PlaybackService : MediaLibraryService() {
         return listOf(
             CommandButton.Builder(repeatIcon)
                 .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-                .setDisplayName(getString(R.string.repeat_surah))
+                .setDisplayName(localizedContext.getString(R.string.repeat_surah))
                 .setSlots(CommandButton.SLOT_CENTRAL, CommandButton.SLOT_OVERFLOW)
                 .build(),
             CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                 .setCustomIconResId(autoPlayIconRes)
                 .setSessionCommand(SessionCommand(ACTION_AUTO_NEXT, Bundle.EMPTY))
-                .setDisplayName(getString(autoPlayNameRes))
+                .setDisplayName(localizedContext.getString(autoPlayNameRes))
                 .setSlots(CommandButton.SLOT_CENTRAL, CommandButton.SLOT_OVERFLOW)
                 .build()
         )
@@ -546,12 +606,12 @@ class PlaybackService : MediaLibraryService() {
         return listOf(
             CommandButton.Builder(repeatIcon)
                 .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-                .setDisplayName(getString(R.string.repeat_surah))
+                .setDisplayName(localizedContext.getString(R.string.repeat_surah))
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build(),
             CommandButton.Builder(autoNextIcon)
                 .setSessionCommand(SessionCommand(ACTION_AUTO_NEXT, Bundle.EMPTY))
-                .setDisplayName(getString(R.string.auto_play_next))
+                .setDisplayName(localizedContext.getString(R.string.auto_play_next))
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build()
         )
@@ -690,7 +750,7 @@ class PlaybackService : MediaLibraryService() {
                 if (isBrokenFile && mediaId != null) {
                     val surah = SurahRepository.surahs.find { it.id == mediaId }
                     if (surah != null) {
-                        AudioCache.cache.removeResource(surah.url)
+                        AudioCache.cache.removeResource(surah.cacheKey)
                         AudioCache.unmarkDownloaded(surah.id)
                     }
                 }
@@ -851,9 +911,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                     ACTION_PLAY_SURAH -> {
                         surahFromArgs(args)?.let { surah ->
-                            val isManuallyDownloading = manualDownloadJobs.containsKey(surah.id) ||
-                                downloadQueue.any { it.id == surah.id }
-                            if (!isManuallyDownloading) downloadAndPlay(session.player, surah)
+                            downloadAndPlay(session.player, surah)
                         }
                     }
                     ACTION_DOWNLOAD_SURAH -> {
@@ -882,7 +940,7 @@ class PlaybackService : MediaLibraryService() {
                             .setIsBrowsable(true)
                             .setIsPlayable(false)
                             .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                            .setTitle(getString(R.string.app_name))
+                            .setTitle(localizedContext.getString(R.string.app_name))
                             .build()
                     )
                     .build()
@@ -900,8 +958,8 @@ class PlaybackService : MediaLibraryService() {
                 val children: List<MediaItem> = when {
                     parentId == BROWSE_ROOT -> {
                         listOf(
-                            buildBrowseFolderItem(BROWSE_ALL_SURAHS, getString(R.string.browse_all_surahs)),
-                            buildBrowseFolderItem(BROWSE_BY_JUZ, getString(R.string.browse_by_juz))
+                            buildBrowseFolderItem(BROWSE_ALL_SURAHS, localizedContext.getString(R.string.browse_all_surahs)),
+                            buildBrowseFolderItem(BROWSE_BY_JUZ, localizedContext.getString(R.string.browse_by_juz))
                         )
                     }
                     parentId == BROWSE_ALL_SURAHS -> {
@@ -911,15 +969,14 @@ class PlaybackService : MediaLibraryService() {
                         (1..30).map { juz ->
                             buildBrowseFolderItem(
                                 "$BROWSE_JUZ_PREFIX$juz",
-                                getString(R.string.juz_label, juz)
+                                localizedContext.getString(R.string.juz_label, juz)
                             )
                         }
                     }
                     parentId.startsWith(BROWSE_JUZ_PREFIX) -> {
                         val juz = parentId.removePrefix(BROWSE_JUZ_PREFIX).toIntOrNull()
                         if (juz != null) {
-                            SurahRepository.surahs
-                                .filter { juz in SurahRepository.juzRange(it) }
+                            SurahRepository.surahsInJuz(juz)
                                 .map { buildBrowsableSurahItem(it) }
                         } else emptyList()
                     }
@@ -968,7 +1025,7 @@ class PlaybackService : MediaLibraryService() {
                 query: String,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<Void>> {
-                val localizedNames = resources.getStringArray(R.array.surah_names)
+                val localizedNames = localizedContext.resources.getStringArray(R.array.surah_names)
                 val results = SurahRepository.surahs.filter { surah ->
                     SurahSearch.matches(surah, localizedNames.getOrElse(surah.id - 1) { surah.name }, query)
                 }.map { buildBrowsableSurahItem(it) }
@@ -984,7 +1041,7 @@ class PlaybackService : MediaLibraryService() {
                 pageSize: Int,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-                val localizedNames = resources.getStringArray(R.array.surah_names)
+                val localizedNames = localizedContext.resources.getStringArray(R.array.surah_names)
                 val results = SurahRepository.surahs.filter { surah ->
                     SurahSearch.matches(surah, localizedNames.getOrElse(surah.id - 1) { surah.name }, query)
                 }.map { buildBrowsableSurahItem(it) }

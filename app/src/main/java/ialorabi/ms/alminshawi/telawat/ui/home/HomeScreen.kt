@@ -19,11 +19,10 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import ialorabi.ms.alminshawi.telawat.GuideActivity
@@ -82,7 +79,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     }
 
     var showBottomSheet by remember { mutableStateOf(false) }
-    var showJuzSheet by remember { mutableStateOf(false) }
+    var showJuzSheet by rememberSaveable { mutableStateOf(false) }
     var showFavoriteHint by remember { mutableStateOf(!sharedPref.getBoolean("favorite_hint_dismissed", false)) }
     val dismissFavoriteHint = {
         showFavoriteHint = false
@@ -158,8 +155,6 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     if (showJuzSheet) {
         JuzDownloadSheet(
             viewModel = viewModel,
-            cachedSurahIds = cachedSurahIds,
-            downloadingSurahs = downloadingSurahs,
             onDismiss = { showJuzSheet = false }
         )
     }
@@ -168,6 +163,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     val downloadLimitMsg = stringResource(R.string.download_limit_reached)
     val downloadQueueLimitMsg = stringResource(R.string.download_limit_queued_reached)
     val downloadFailedMsg = stringResource(R.string.download_failed)
+    val storageLowMsg = stringResource(R.string.download_not_enough_space)
     val playbackErrorMsg = stringResource(R.string.playback_error)
     LaunchedEffect(Unit) {
         viewModel.downloadLimitReached.collect {
@@ -194,6 +190,14 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                 message = downloadFailedMsg,
                 duration = SnackbarDuration.Short
             )
+        }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.downloadStorageLow.collect {
+            if (!showJuzSheet) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(storageLowMsg, duration = SnackbarDuration.Short)
+            }
         }
     }
     val resumedFromMsg = stringResource(R.string.resumed_from)
@@ -223,112 +227,50 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     var playerHeightPx by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold { padding ->
+        Scaffold(
+            topBar = {
+                HomePortraitHeader(
+                    onSettingsClick = {
+                        context.startActivity(Intent(context, SettingsActivity::class.java))
+                    },
+                    onInfoClick = {
+                        context.startActivity(Intent(context, GuideActivity::class.java))
+                    },
+                    onDownloadJuzClick = { showJuzSheet = true }
+                )
+            }
+        ) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                IconButton(onClick = {
-                                    context.startActivity(Intent(context, GuideActivity::class.java))
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = stringResource(R.string.guide_title),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.sheikh_name),
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = ialorabi.ms.alminshawi.telawat.ui.theme.FustatFontFamily,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.app_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = ialorabi.ms.alminshawi.telawat.ui.theme.FustatFontFamily,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                IconButton(onClick = {
-                                    context.startActivity(Intent(context, SettingsActivity::class.java))
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = stringResource(R.string.settings),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
+                SearchBarSection(
+                    query = searchQuery,
+                    onQueryChange = {
+                        if (!isFilterActive) {
+                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
+                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
                         }
-
-                        SearchBarSection(
-                            query = searchQuery,
-                            onQueryChange = {
-                                if (!isFilterActive) {
-                                    savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                                    savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                                }
-                                searchQuery = it
-                            },
-                            downloadFilter = downloadFilter,
-                            onFilterChange = {
-                                if (!isFilterActive) {
-                                    savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                                    savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                                }
-                                downloadFilter = it
-                            },
-                            showFavoritesOnly = showFavoritesOnly,
-                            onFavoritesToggle = {
-                                if (!isFilterActive) {
-                                    savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                                    savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                                }
-                                showFavoritesOnly = it
-                            }
-                        )
-
-                }
+                        searchQuery = it
+                    },
+                    downloadFilter = downloadFilter,
+                    onFilterChange = {
+                        if (!isFilterActive) {
+                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
+                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
+                        }
+                        downloadFilter = it
+                    },
+                    showFavoritesOnly = showFavoritesOnly,
+                    onFavoritesToggle = {
+                        if (!isFilterActive) {
+                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
+                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
+                        }
+                        showFavoritesOnly = it
+                    }
+                )
 
                 HorizontalDivider(
                     thickness = 2.dp,
@@ -354,8 +296,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                         item(key = "list_header") {
                             HomeListHeader(
                                 showFavoriteHint = showFavoriteHint,
-                                onDismissFavoriteHint = dismissFavoriteHint,
-                                onOpenJuzDownloads = { showJuzSheet = true }
+                                onDismissFavoriteHint = dismissFavoriteHint
                             )
                         }
                     }

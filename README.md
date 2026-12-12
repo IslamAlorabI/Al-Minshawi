@@ -4,7 +4,7 @@ Al-Minshawi Telawat Application
 An Android application.
 
 ## Requirements
-- Android 12+ (API 31+)
+- Android 9+ (API 28+)
 
 ## Built With
 - Kotlin

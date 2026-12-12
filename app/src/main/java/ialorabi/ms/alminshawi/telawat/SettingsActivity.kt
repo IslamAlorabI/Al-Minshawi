@@ -1,6 +1,9 @@
 package ialorabi.ms.alminshawi.telawat
 
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import ialorabi.ms.alminshawi.telawat.ui.theme.AlMinshawiTheme
 import ialorabi.ms.alminshawi.telawat.player.AudioCache
+import ialorabi.ms.alminshawi.telawat.data.SurahRepository
 import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
@@ -82,6 +87,20 @@ class SettingsActivity : AppCompatActivity() {
                 var cacheSizeBytes by cacheSizeBytes
                 var showClearAllDialog by remember { mutableStateOf(false) }
                 var showManageCacheSheet by remember { mutableStateOf(false) }
+                var pendingExportSurahId by rememberSaveable { mutableStateOf<Int?>(null) }
+                val createAudioDocument = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("audio/mpeg")
+                ) { uri ->
+                    val surah = SurahRepository.surahs.getOrNull((pendingExportSurahId ?: 0) - 1)
+                    pendingExportSurahId = null
+                    if (uri != null && surah != null) {
+                        lifecycleScope.launch {
+                            val saved = AudioCache.saveToDocument(surah, uri)
+                            val message = if (saved) R.string.saved_to_device else R.string.save_failed
+                            Toast.makeText(this@SettingsActivity, getString(message), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
 
                 Scaffold(
                     topBar = {
@@ -448,10 +467,15 @@ class SettingsActivity : AppCompatActivity() {
                                                                         IconButton(
                                                                             onClick = {
                                                                                 val fileName = "${surah.id}_${localizedName}_Minshawi.mp3"
-                                                                                lifecycleScope.launch {
-                                                                                    val saved = AudioCache.saveToDownloads(surah, fileName)
-                                                                                    val message = if (saved) R.string.saved_to_downloads else R.string.save_failed
-                                                                                    Toast.makeText(this@SettingsActivity, getString(message), Toast.LENGTH_SHORT).show()
+                                                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                                                    lifecycleScope.launch {
+                                                                                        val saved = AudioCache.saveToDownloads(surah, fileName)
+                                                                                        val message = if (saved) R.string.saved_to_downloads else R.string.save_failed
+                                                                                        Toast.makeText(this@SettingsActivity, getString(message), Toast.LENGTH_SHORT).show()
+                                                                                    }
+                                                                                } else {
+                                                                                    pendingExportSurahId = surah.id
+                                                                                    createAudioDocument.launch(fileName)
                                                                                 }
                                                                             }
                                                                         ) {

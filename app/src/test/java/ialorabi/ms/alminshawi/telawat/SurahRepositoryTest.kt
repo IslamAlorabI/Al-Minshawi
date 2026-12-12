@@ -10,7 +10,7 @@ class SurahRepositoryTest {
     private val surahs = SurahRepository.surahs
 
     private fun surahsInJuz(juz: Int) =
-        surahs.filter { juz in SurahRepository.juzRange(it) }.map { it.id }
+        SurahRepository.surahsInJuz(juz).map { it.id }
 
     @Test
     fun has114SurahsWithSequentialIds() {
@@ -55,12 +55,26 @@ class SurahRepositoryTest {
     }
 
     @Test
+    fun juzIncludesSurahsThatStartedEarlier() {
+        assertEquals(listOf(2), surahsInJuz(2))
+        assertEquals(listOf(2, 3), surahsInJuz(3))
+    }
+
+    @Test
     fun urlsUsePaddedIdAndAreUnique() {
+        val baseUrl = "https://github.com/IslamAlorabI/Al-Minshawi/releases/download/quran-audio-v1/"
         surahs.forEach { surah ->
-            val prefix = "https://archive.org/download/002_20260220/${surah.id.toString().padStart(3, '0')}-"
-            assertTrue(surah.url, surah.url.startsWith(prefix))
-            assertTrue(surah.url, surah.url.endsWith(".mp3"))
+            val id = surah.id.toString().padStart(3, '0')
+            assertEquals("${baseUrl}${id}.mp3", surah.url)
         }
         assertEquals(114, surahs.map { it.url }.toSet().size)
+    }
+
+    @Test
+    fun cacheKeysUseOriginalArchiveFileNames() {
+        val baseUrl = "https://archive.org/download/002_20260220/"
+        assertEquals("${baseUrl}001-سورة الفاتحة.mp3", surahs[0].cacheKey)
+        assertEquals("${baseUrl}003-سورة ا\u0653ل عمران.mp3", surahs[2].cacheKey)
+        assertEquals("${baseUrl}114-سورة الناس.mp3", surahs[113].cacheKey)
     }
 }

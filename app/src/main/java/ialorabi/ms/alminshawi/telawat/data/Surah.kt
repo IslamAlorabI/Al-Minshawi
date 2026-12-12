@@ -7,11 +7,15 @@ data class Surah(
     val name: String,
     val url: String,
     val revelationType: RevelationType,
-    val juz: Int
+    val juz: Int,
+    val cacheKey: String = url
 )
 
 object SurahRepository {
-    private const val BASE_URL = "https://archive.org/download/002_20260220/"
+    private const val AUDIO_BASE_URL =
+        "https://github.com/IslamAlorabI/Al-Minshawi/releases/download/quran-audio-v1/"
+    // The Archive URL was the cache key in earlier versions.
+    private const val ARCHIVE_BASE_URL = "https://archive.org/download/002_20260220/"
 
     private val surahNames = listOf(
         "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال",
@@ -84,7 +88,9 @@ object SurahRepository {
         return surah.juz..endJuz
     }
 
-    private val serverFileNames = mapOf(
+    fun surahsInJuz(juz: Int): List<Surah> = surahs.filter { juz in juzRange(it) }
+
+    private val archiveFileNames = mapOf(
         3 to "\u0627\u0653\u0644 \u0639\u0645\u0631\u0627\u0646",
         5 to "\u0627\u0644\u0645\u0627\u064A\u0654\u062F\u0629",
         6 to "\u0627\u0644\u0627\u0646\u0639\u0627\u0645",
@@ -107,13 +113,14 @@ object SurahRepository {
     val surahs: List<Surah> = surahNames.mapIndexed { index, name ->
         val id = index + 1
         val formattedId = id.toString().padStart(3, '0')
-        val fileName = serverFileNames[id] ?: name
+        val archiveFileName = archiveFileNames[id] ?: name
         Surah(
             id = id,
             name = name,
-            url = "${BASE_URL}${formattedId}-\u0633\u0648\u0631\u0629 ${fileName}.mp3",
+            url = "${AUDIO_BASE_URL}${formattedId}.mp3",
             revelationType = revelationTypes[index],
-            juz = surahJuz[index]
+            juz = surahJuz[index],
+            cacheKey = "${ARCHIVE_BASE_URL}${formattedId}-\u0633\u0648\u0631\u0629 ${archiveFileName}.mp3"
         )
     }
 }

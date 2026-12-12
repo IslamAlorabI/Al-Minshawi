@@ -1,6 +1,5 @@
 package ialorabi.ms.alminshawi.telawat.player
 
-import android.net.Uri
 import ialorabi.ms.alminshawi.telawat.data.Surah
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 // File sizes on the server, read with HEAD requests before a bulk download
 object RemoteSizes {
     private const val MAX_PARALLEL_REQUESTS = 6
-    private const val TIMEOUT_MS = 15_000
+    private const val TIMEOUT_MS = 5_000
 
     private val knownSizes = ConcurrentHashMap<Int, Long>()
 
@@ -29,21 +28,31 @@ object RemoteSizes {
         if (sizes.any { it == null }) null else sizes.sumOf { it ?: 0L }
     }
 
+    fun knownSize(surah: Surah): Long? = knownSizes[surah.id]
+
     private fun sizeOf(surah: Surah): Long? {
-        knownSizes[surah.id]?.let { return it }
+        knownSize(surah)?.let { return it }
+        val size = readSize(surah, rangeRequest = false) ?: readSize(surah, rangeRequest = true)
+        if (size != null) knownSizes[surah.id] = size
+        return size
+    }
+
+    private fun readSize(surah: Surah, rangeRequest: Boolean): Long? {
         return try {
-            val parsed = Uri.parse(surah.url)
-            // The multi-argument URI constructor percent-encodes the Arabic file name
-            val url = URI(parsed.scheme, parsed.host, parsed.path, null).toURL()
+            val url = URI(surah.url).toURL()
             val connection = url.openConnection() as HttpURLConnection
             try {
-                connection.requestMethod = "HEAD"
+                connection.requestMethod = if (rangeRequest) "GET" else "HEAD"
+                if (rangeRequest) connection.setRequestProperty("Range", "bytes=0-0")
                 connection.connectTimeout = TIMEOUT_MS
                 connection.readTimeout = TIMEOUT_MS
                 connection.instanceFollowRedirects = true
-                if (connection.responseCode in 200..299) {
-                    connection.contentLengthLong.takeIf { it > 0 }?.also { knownSizes[surah.id] = it }
-                } else null
+                when (connection.responseCode) {
+                    HttpURLConnection.HTTP_PARTIAL -> connection.getHeaderField("Content-Range")
+                        ?.substringAfterLast('/')?.toLongOrNull()?.takeIf { it > 0 }
+                    HttpURLConnection.HTTP_OK -> connection.contentLengthLong.takeIf { it > 0 }
+                    else -> null
+                }
             } finally {
                 connection.disconnect()
             }

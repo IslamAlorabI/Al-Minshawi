@@ -8,10 +8,14 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.net.Uri
+import android.os.Build
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import ialorabi.ms.alminshawi.telawat.R
+import ialorabi.ms.alminshawi.telawat.ui.theme.DarkColors
+import ialorabi.ms.alminshawi.telawat.ui.theme.LightColors
 import java.io.File
 import java.io.FileOutputStream
 
@@ -27,15 +31,17 @@ object ArtworkHelper {
 
         val isDark = (context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val primaryContainer = if (isDark) {
-            context.getColor(android.R.color.system_accent1_700)
+        val (primaryContainer, primary) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (isDark) {
+                context.getColor(android.R.color.system_accent1_700) to
+                    context.getColor(android.R.color.system_accent1_200)
+            } else {
+                context.getColor(android.R.color.system_accent1_100) to
+                    context.getColor(android.R.color.system_accent1_600)
+            }
         } else {
-            context.getColor(android.R.color.system_accent1_100)
-        }
-        val primary = if (isDark) {
-            context.getColor(android.R.color.system_accent1_200)
-        } else {
-            context.getColor(android.R.color.system_accent1_600)
+            val colors = if (isDark) DarkColors else LightColors
+            colors.primaryContainer.toArgb() to colors.primary.toArgb()
         }
 
         try {

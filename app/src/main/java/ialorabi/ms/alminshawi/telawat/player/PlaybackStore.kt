@@ -10,11 +10,14 @@ import kotlinx.coroutines.flow.update
 
 // State that PlaybackService publishes and the UI observes
 object PlaybackStore {
-    enum class Event { DOWNLOAD_FAILED, QUEUE_LIMIT_REACHED, PLAYBACK_ERROR }
+    enum class Event { DOWNLOAD_FAILED, STORAGE_LOW, QUEUE_LIMIT_REACHED, PLAYBACK_ERROR }
 
     // surahId -> progress in 0..1 (0 while waiting in the queue)
     private val _downloads = MutableStateFlow<Map<Int, Float>>(emptyMap())
     val downloads: StateFlow<Map<Int, Float>> = _downloads.asStateFlow()
+
+    private val _failedDownloads = MutableStateFlow<Set<Int>>(emptySet())
+    val failedDownloads: StateFlow<Set<Int>> = _failedDownloads.asStateFlow()
 
     // The surah being downloaded so it can play right after
     private val _playDownloadSurahId = MutableStateFlow<Int?>(null)
@@ -38,6 +41,10 @@ object PlaybackStore {
         _downloads.update { it - surahId }
     }
 
+    internal fun setDownloadFailed(surahId: Int, failed: Boolean) {
+        _failedDownloads.update { if (failed) it + surahId else it - surahId }
+    }
+
     internal fun setPlayDownload(surahId: Int?) {
         _playDownloadSurahId.value = surahId
     }
@@ -53,6 +60,7 @@ object PlaybackStore {
     // Service is going away, so nothing is downloading any more
     internal fun reset() {
         _downloads.value = emptyMap()
+        _failedDownloads.value = emptySet()
         _playDownloadSurahId.value = null
     }
 }

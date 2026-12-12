@@ -12,10 +12,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import androidx.core.content.edit
+import androidx.core.content.ContextCompat
 import ialorabi.ms.alminshawi.telawat.R
 import ialorabi.ms.alminshawi.telawat.data.Surah
 import ialorabi.ms.alminshawi.telawat.data.SurahRepository
@@ -34,12 +36,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Duration.Companion.milliseconds
 
-@androidx.media3.common.util.UnstableApi
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
 
     private fun getLocalizedTitle(surah: Surah): String {
-        val context = getApplication<Application>()
+        val context = ContextCompat.getContextForLanguage(getApplication<Application>())
         val localizedNames = context.resources.getStringArray(R.array.surah_names)
         val name = localizedNames.getOrElse(surah.id - 1) { surah.name }
         val prefix = context.getString(R.string.surah_prefix)
@@ -47,8 +49,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun getLocalizedArtist(): String {
-        val context = getApplication<Application>()
-        return context.getString(R.string.sheikh_name)
+        return ContextCompat.getString(getApplication<Application>(), R.string.sheikh_name)
     }
 
     private fun getArtworkUri(): android.net.Uri? {
@@ -79,6 +80,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
     val downloadingProgress: StateFlow<Map<Int, Float>> = PlaybackStore.downloads
+    val failedDownloads: StateFlow<Set<Int>> = PlaybackStore.failedDownloads
 
     val downloadingSurahs: StateFlow<Set<Int>> = PlaybackStore.downloads
         .map { it.keys }
@@ -122,6 +124,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _downloadFailed = MutableSharedFlow<Unit>()
     val downloadFailed: SharedFlow<Unit> = _downloadFailed.asSharedFlow()
 
+    private val _downloadStorageLow = MutableSharedFlow<Unit>()
+    val downloadStorageLow: SharedFlow<Unit> = _downloadStorageLow.asSharedFlow()
+
     private val _playbackError = MutableSharedFlow<Unit>()
     val playbackError: SharedFlow<Unit> = _playbackError.asSharedFlow()
 
@@ -148,6 +153,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         _downloadFailed.emit(Unit)
                     }
                     PlaybackStore.Event.QUEUE_LIMIT_REACHED -> _downloadQueueLimitReached.emit(Unit)
+                    PlaybackStore.Event.STORAGE_LOW -> _downloadStorageLow.emit(Unit)
                     PlaybackStore.Event.PLAYBACK_ERROR -> _playbackError.emit(Unit)
                 }
             }
@@ -159,12 +165,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
     
-    private fun sendCommand(action: String, surahId: Int? = null, juz: Int? = null) {
+    private fun sendCommand(
+        action: String,
+        surahId: Int? = null,
+        juz: Int? = null
+    ): ListenableFuture<SessionResult>? {
         val args = Bundle().apply {
             surahId?.let { putInt(PlaybackService.EXTRA_SURAH_ID, it) }
             juz?.let { putInt(PlaybackService.EXTRA_JUZ, it) }
         }
-        controller?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
+        return controller?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
     }
 
     // Re-applies localized titles to the notification after a language change
@@ -189,15 +199,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         sendCommand(PlaybackService.ACTION_DOWNLOAD_SURAH, surah.id)
     }
 
-    fun surahsMissingInJuz(juz: Int): List<Surah> =
-        SurahRepository.surahs.filter { juz in SurahRepository.juzRange(it) && it.id !in cachedSurahIds.value }
-
     suspend fun downloadSizeBytes(surahs: List<Surah>): Long? = RemoteSizes.totalBytes(surahs)
 
-    fun freeSpaceBytes(): Long = AudioCache.freeSpaceBytes()
+    fun availableDownloadBytes(): Long = AudioCache.availableDownloadBytes()
 
-    fun downloadJuz(juz: Int) {
-        sendCommand(PlaybackService.ACTION_DOWNLOAD_JUZ, juz = juz)
+    fun downloadJuz(juz: Int, onResult: (Boolean) -> Unit) {
+        val request = sendCommand(PlaybackService.ACTION_DOWNLOAD_JUZ, juz = juz)
+        if (request == null) {
+            onResult(false)
+            return
+        }
+        request.addListener(
+            {
+                val accepted = runCatching { request.get().resultCode == SessionResult.RESULT_SUCCESS }
+                    .getOrDefault(false)
+                onResult(accepted)
+            },
+            ContextCompat.getMainExecutor(getApplication<Application>())
+        )
     }
 
     fun cancelDownload(surahId: Int) {
@@ -246,6 +265,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val mediaItem = MediaItem.Builder()
                         .setMediaId(surah.id.toString())
                         .setUri(surah.url)
+                        .setCustomCacheKey(surah.cacheKey)
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(getLocalizedTitle(surah))

@@ -1,7 +1,12 @@
 package ialorabi.ms.alminshawi.telawat.player
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.ContentMetadata
@@ -25,6 +30,7 @@ object AudioCache {
     private const val PREFS_NAME = "player_prefs"
     private const val KEY_DOWNLOADED = "downloaded_surahs"
     private const val CACHE_DIR = "audio_cache"
+    private const val FREE_SPACE_MARGIN_BYTES = 100L * 1024 * 1024
 
     sealed interface Change {
         data class Removed(val surahId: Int) : Change
@@ -56,13 +62,23 @@ object AudioCache {
     }
 
     fun isSurahCached(surah: Surah): Boolean =
-        surah.id in _downloadedIds.value && cache.getCachedSpans(surah.url).isNotEmpty()
+        surah.id in _downloadedIds.value && hasCompleteData(surah)
+
+    fun hasCompleteData(surah: Surah): Boolean {
+        val length = cache.getContentMetadata(surah.cacheKey).get(ContentMetadata.KEY_CONTENT_LENGTH, -1L)
+        return if (length >= 0L) {
+            length > 0L && cache.isCached(surah.cacheKey, 0L, length)
+        } else {
+            cache.getCachedSpans(surah.cacheKey).isNotEmpty()
+        }
+    }
 
     fun getCachedSurahs(): List<Surah> = SurahRepository.surahs.filter { isSurahCached(it) }
 
     fun getCacheSize(): Long = cache.cacheSpace
 
-    fun freeSpaceBytes(): Long = appContext.filesDir.usableSpace
+    fun availableDownloadBytes(): Long =
+        (appContext.filesDir.usableSpace - FREE_SPACE_MARGIN_BYTES).coerceAtLeast(0L)
 
     fun markDownloaded(surahId: Int) = updateDownloadedIds { it + surahId }
 
@@ -70,7 +86,7 @@ object AudioCache {
 
     suspend fun remove(surah: Surah) {
         listeners.forEach { it(Change.Removed(surah.id)) }
-        withContext(Dispatchers.IO) { cache.removeResource(surah.url) }
+        withContext(Dispatchers.IO) { cache.removeResource(surah.cacheKey) }
         unmarkDownloaded(surah.id)
     }
 
@@ -86,47 +102,86 @@ object AudioCache {
         updateDownloadedIds { emptySet() }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     suspend fun saveToDownloads(surah: Surah, fileName: String): Boolean = withContext(Dispatchers.IO) {
-        val spans = cache.getCachedSpans(surah.url)
-        if (spans.isEmpty()) return@withContext false
-
+        val resolver = appContext.contentResolver
+        var pendingUri: Uri? = null
+        var published = false
         try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val outputFile = File(downloadsDir, fileName)
-            outputFile.outputStream().buffered().use { output ->
-                spans.sortedBy { it.position }.forEach { span ->
-                    span.file?.inputStream()?.buffered()?.use { input ->
-                        input.copyTo(output)
-                    }
-                }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            android.media.MediaScannerConnection.scanFile(
-                appContext,
-                arrayOf(outputFile.absolutePath),
-                arrayOf("audio/mpeg"),
-                null
-            )
-            true
-        } catch (_: Exception) {
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@withContext false
+            pendingUri = uri
+            if (!copyToDocument(surah, uri)) return@withContext false
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            published = resolver.update(uri, ready, null, null) > 0
+            published
+        } catch (_: java.io.IOException) {
             false
+        } catch (_: RuntimeException) {
+            false
+        } finally {
+            if (!published) pendingUri?.let { runCatching { resolver.delete(it, null, null) } }
         }
+    }
+
+    suspend fun saveToDocument(surah: Surah, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        var saved = false
+        try {
+            saved = copyToDocument(surah, uri)
+            saved
+        } catch (_: java.io.IOException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        } finally {
+            if (!saved) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
+            }
+        }
+    }
+
+    private fun copyToDocument(surah: Surah, uri: Uri): Boolean {
+        if (!isSurahCached(surah)) return false
+        val spans = cache.getCachedSpans(surah.cacheKey)
+        val length = cache.getContentMetadata(surah.cacheKey).get(ContentMetadata.KEY_CONTENT_LENGTH, -1L)
+        var end = 0L
+        for (span in spans) {
+            if (span.position != end || span.file == null) return false
+            end += span.length
+        }
+        if (end == 0L || (length >= 0L && end != length)) return false
+
+        val output = appContext.contentResolver.openOutputStream(uri, "w") ?: return false
+        output.buffered().use { destination ->
+            for (span in spans) {
+                val file = checkNotNull(span.file)
+                file.inputStream().buffered().use { it.copyTo(destination) }
+            }
+        }
+        return true
     }
 
     // Makes the downloaded list match what is really in the cache
     suspend fun syncWithCache() = withContext(Dispatchers.IO) {
-        val cachedKeys = cache.keys
         val fullyCached = SurahRepository.surahs.filter { surah ->
-            val length = cache.getContentMetadata(surah.url).get(ContentMetadata.KEY_CONTENT_LENGTH, -1L)
-            length > 0 && cache.getCachedBytes(surah.url, 0, length) == length
+            val length = cache.getContentMetadata(surah.cacheKey).get(ContentMetadata.KEY_CONTENT_LENGTH, -1L)
+            length > 0 && hasCompleteData(surah)
         }.map { it.id }
         updateDownloadedIds { current ->
             (current + fullyCached).filter { id ->
                 val surah = SurahRepository.surahs.find { it.id == id }
-                surah != null && cachedKeys.contains(surah.url)
+                surah != null && hasCompleteData(surah)
             }.toSet()
         }
     }
 
+    @Synchronized
     private fun updateDownloadedIds(transform: (Set<Int>) -> Set<Int>) {
         val newIds = _downloadedIds.updateAndGet(transform)
         prefs.edit { putStringSet(KEY_DOWNLOADED, newIds.map { it.toString() }.toSet()) }
