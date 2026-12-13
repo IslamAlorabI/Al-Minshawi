@@ -7,8 +7,7 @@
     <string name="search_no_results">لا توجد سور مطابقة</string>
     <string name="search_close">الخروج من البحث</string>
     <string name="search_clear">مسح البحث</string>
-    <string name="search_filters">تصفية السور</string>
-    <string name="search_filters_active">تصفية السور مفعّلة</string>
+    <string name="search_short">بحث…</string>
     <string name="settings">الإعدادات</string>
     <string name="arabic">العربية</string>
     <string name="english">English</string>

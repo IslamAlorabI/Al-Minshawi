@@ -3,6 +3,7 @@ package ialorabi.ms.alminshawi.telawat.ui.home
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -87,21 +88,30 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var downloadFilter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
-    var filtersVisible by rememberSaveable { mutableStateOf(false) }
     val hasFilters = downloadFilter != DownloadFilter.ALL || showFavoritesOnly
     val focusManager = LocalFocusManager.current
     fun closeSearch() {
         focusManager.clearFocus()
         searchQuery = ""
         searching = false
-        filtersVisible = hasFilters
     }
-    BackHandler(enabled = !showBottomSheet && !showJuzSheet && (searching || filtersVisible || hasFilters)) {
+    BackHandler(enabled = !showBottomSheet && !showJuzSheet && (searching || hasFilters)) {
         if (searching) closeSearch() else {
-            filtersVisible = false
             downloadFilter = DownloadFilter.ALL
             showFavoritesOnly = false
         }
+    }
+
+    val filters: @Composable (Boolean) -> Unit = { showLabels ->
+        SearchFilters(
+            showLabels = showLabels,
+            favorites = showFavoritesOnly,
+            downloadFilter = downloadFilter,
+            onFavoritesToggle = { showFavoritesOnly = !showFavoritesOnly },
+            onDownloadFilterChange = { filter ->
+                downloadFilter = if (downloadFilter == filter) DownloadFilter.ALL else filter
+            }
+        )
     }
 
     val localizedSurahNames = stringArrayResource(R.array.surah_names)
@@ -235,15 +245,10 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                         HomeSearchBar(
                             query = searchQuery,
                             searching = searching,
-                            hasFilters = hasFilters,
-                            filtersVisible = filtersVisible,
+                            filters = { filters(false) },
                             onQueryChange = { searchQuery = it },
-                            onFocus = {
-                                searching = true
-                                filtersVisible = true
-                            },
-                            onBack = ::closeSearch,
-                            onToggleFilters = { filtersVisible = !filtersVisible }
+                            onFocus = { searching = true },
+                            onBack = ::closeSearch
                         )
                     },
                     onSettingsClick = {
@@ -261,13 +266,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                SearchFilters(
-                    visible = filtersVisible,
-                    favorites = showFavoritesOnly,
-                    downloadFilter = downloadFilter,
-                    onFavoritesToggle = { showFavoritesOnly = !showFavoritesOnly },
-                    onDownloadFilterChange = { downloadFilter = it }
-                )
+                AnimatedVisibility(visible = searching) { filters(true) }
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(

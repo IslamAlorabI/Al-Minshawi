@@ -1,13 +1,10 @@
 package ialorabi.ms.alminshawi.telawat.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,7 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -40,27 +40,20 @@ internal enum class DownloadFilter { ALL, DOWNLOADED, NOT_DOWNLOADED }
 internal fun HomeSearchBar(
     query: String,
     searching: Boolean,
-    hasFilters: Boolean,
-    filtersVisible: Boolean,
+    filters: @Composable () -> Unit,
     onQueryChange: (String) -> Unit,
     onFocus: () -> Unit,
-    onBack: () -> Unit,
-    onToggleFilters: () -> Unit
+    onBack: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    val container by animateColorAsState(
-        if (searching) colors.surfaceContainerHigh else Color(0xAD211714),
-        label = "searchContainer"
-    )
-    val accent = if (searching) colors.primary else Color.White
-    val content = if (searching) colors.onSurface else Color.White
+    val content = colors.onSurface
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = container,
-        contentColor = accent,
-        border = BorderStroke(1.dp, if (searching) accent else Color.White.copy(alpha = 0.36f))
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh,
+        contentColor = content,
+        border = if (searching) BorderStroke(1.dp, colors.outlineVariant) else null
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
@@ -79,7 +72,7 @@ internal fun HomeSearchBar(
                 },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = content),
-                cursorBrush = SolidColor(accent),
+                cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 decorationBox = { field ->
@@ -93,9 +86,9 @@ internal fun HomeSearchBar(
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
                                 Text(
-                                    stringResource(R.string.search_surahs),
+                                    stringResource(if (searching) R.string.search_surahs else R.string.search_short),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (searching) colors.onSurfaceVariant else content,
+                                    color = colors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -114,57 +107,74 @@ internal fun HomeSearchBar(
                     Icon(Icons.Rounded.Close, stringResource(R.string.search_clear))
                 }
             }
-            VerticalDivider(Modifier.height(22.dp), color = content.copy(alpha = 0.28f))
-            IconToggleButton(
-                checked = filtersVisible,
-                onCheckedChange = { onToggleFilters() },
-                colors = IconButtonDefaults.iconToggleButtonColors(
-                    contentColor = accent,
-                    checkedContentColor = accent
-                )
-            ) {
-                BadgedBox(badge = { if (hasFilters) Badge(containerColor = colors.primary) }) {
-                    Icon(
-                        Icons.Rounded.Tune,
-                        stringResource(if (hasFilters) R.string.search_filters_active else R.string.search_filters)
-                    )
-                }
-            }
+            if (!searching) filters()
         }
     }
 }
 
 @Composable
 internal fun SearchFilters(
-    visible: Boolean,
+    showLabels: Boolean,
     favorites: Boolean,
     downloadFilter: DownloadFilter,
     onFavoritesToggle: () -> Unit,
     onDownloadFilterChange: (DownloadFilter) -> Unit
 ) {
-    AnimatedVisibility(visible) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            FilterChip(
-                selected = favorites,
-                onClick = onFavoritesToggle,
-                label = { Text(stringResource(R.string.filter_favorites)) },
-                shape = CircleShape
+    val modifier = if (showLabels) {
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+    } else Modifier
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (showLabels) 8.dp else 0.dp, Alignment.CenterHorizontally)
+    ) {
+        SearchFilter(
+            Icons.Rounded.CloudDone, stringResource(R.string.filter_downloaded),
+            downloadFilter == DownloadFilter.DOWNLOADED, showLabels
+        ) { onDownloadFilterChange(DownloadFilter.DOWNLOADED) }
+        SearchFilter(
+            Icons.Rounded.CloudOff, stringResource(R.string.filter_not_downloaded),
+            downloadFilter == DownloadFilter.NOT_DOWNLOADED, showLabels
+        ) { onDownloadFilterChange(DownloadFilter.NOT_DOWNLOADED) }
+        SearchFilter(
+            if (favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            stringResource(R.string.filter_favorites), favorites, showLabels, onFavoritesToggle
+        )
+    }
+}
+
+@Composable
+private fun SearchFilter(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    showLabel: Boolean,
+    onToggle: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    if (showLabel) {
+        FilterChip(
+            selected = selected,
+            onClick = onToggle,
+            label = { Text(label) },
+            leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
+            shape = CircleShape,
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.secondaryContainer,
+                selectedLabelColor = colors.onSecondaryContainer,
+                selectedLeadingIconColor = colors.onSecondaryContainer
             )
-            for (filter in listOf(DownloadFilter.DOWNLOADED, DownloadFilter.NOT_DOWNLOADED)) {
-                val selected = downloadFilter == filter
-                val label = if (filter == DownloadFilter.DOWNLOADED) R.string.filter_downloaded
-                    else R.string.filter_not_downloaded
-                FilterChip(
-                    selected = selected,
-                    onClick = { onDownloadFilterChange(if (selected) DownloadFilter.ALL else filter) },
-                    label = { Text(stringResource(label)) },
-                    shape = CircleShape
-                )
-            }
+        )
+    } else {
+        IconToggleButton(
+            checked = selected,
+            onCheckedChange = { onToggle() },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                contentColor = colors.onSurfaceVariant,
+                checkedContainerColor = colors.secondaryContainer,
+                checkedContentColor = colors.onSecondaryContainer
+            )
+        ) {
+            Icon(icon, label, Modifier.size(21.dp))
         }
     }
 }

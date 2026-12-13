@@ -160,7 +160,12 @@ internal fun HomePortraitHeader(
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 14.dp)) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 1f - portraitAlpha.coerceIn(0f, 1f)))
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = if (searching) 4.dp else 14.dp)
+            ) {
                 searchBar()
             }
         }
