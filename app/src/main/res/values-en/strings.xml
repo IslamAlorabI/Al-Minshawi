@@ -70,7 +70,7 @@
     <string name="guide_title">How to use the app?</string>
     <string name="guide_favorites_title">Favorites</string>
     <string name="guide_desc_favorite_toggle">Touch and hold a surah to add it to Favorites or remove it.</string>
-    <string name="guide_download_juz">Open juz downloads from the top of Home. Every surah that overlaps the juz is saved as a full recording.</string>
+    <string name="guide_download_juz">Open juz downloads from the top of Home and tap a juz to see which surahs span other parts. Shared surahs are saved as full recordings.</string>
     <string name="guide_download_queue">Open Active Downloads at the bottom of Home to check progress or cancel downloads. If you tap Play on an uncached surah, playback starts after its download finishes.</string>
     <string name="guide_export_audio">To keep a copy outside the app, open Settings, then Manage and Save Cached Surahs.</string>
     <string name="guide_resume_title">Resume listening</string>
@@ -89,28 +89,37 @@
     <string name="start_over">Start over</string>
     <string name="favorite_long_press_hint">Tip: long-press any Surah to add it to Favorites</string>
     <string name="dismiss">Dismiss</string>
-    <string name="download_juz_title">Download a Juz\'</string>
-    <string name="juz_downloaded_count">%1$d of %2$d Surahs downloaded</string>
-    <string name="download_juz_confirm_title">Download Juz\' %d</string>
+    <string name="download_juz_title">Download by juz</string>
     <string name="download_juz_calculating">Calculating size…</string>
     <string name="download_action">Download</string>
 
     <string name="download_not_enough_space">Not enough free space on this device</string>
-    <string name="juz_download_recordings">Each surah that overlaps the juz is saved as a full recording.</string>
+    <string name="juz_download_recordings">The full surah recording is saved when you download any juz that contains it.</string>
     <string name="juz_available_offline">Available offline</string>
-    <string name="juz_download_queue_status">%1$d downloading · %2$d queued</string>
-    <string name="juz_retry_remaining">Retry remaining downloads for juz %d</string>
-    <string name="juz_no_missing_downloads">Every recording in this juz is already saved or queued.</string>
     <string name="juz_estimate_unavailable">Download size could not be estimated.</string>
-    <string name="juz_estimated_size">About %s to download</string>
     <string name="juz_download_start_failed">Could not start the download. Try again.</string>
     <string name="saved_to_device">File saved</string>
-    <plurals name="juz_failed_downloads">
-        <item quantity="one">%d recording failed</item>
-        <item quantity="other">%d recordings failed</item>
-    </plurals>
     <plurals name="juz_recordings_to_download">
         <item quantity="one">%d recording left to download</item>
         <item quantity="other">%d recordings left to download</item>
     </plurals>
+    <string name="juz_view_details">View details for juz %d</string>
+    <string name="juz_shared_download">Some recordings are part of another download</string>
+    <string name="juz_retry">Download failed. Tap to retry</string>
+    <string name="juz_cancel_download">Cancel download for juz %d</string>
+    <string name="juz_recording_starts_in">Starts in juz %d</string>
+    <string name="juz_recording_ends_in">Continues through juz %d</string>
+    <string name="juz_recording_spans_parts">Spans juz %1$d to %2$d</string>
+    <string name="juz_single_ayah">Verse %d</string>
+    <string name="juz_ayah_range">Verses %1$d–%2$d</string>
+    <string name="juz_summary">Available offline · %1$d of %2$d</string>
+    <string name="juz_pair">%1$s, %2$s</string>
+    <plurals name="juz_more">
+        <item quantity="other">%1$s + %2$d more</item>
+    </plurals>
+    <string name="juz_saved_name">%s already downloaded</string>
+    <string name="juz_saved_names">Downloaded · %s</string>
+    <string name="juz_download">Download juz</string>
+    <string name="juz_download_size">Download juz · %s</string>
+    <string name="juz_downloading">Downloading · %s</string>
 </resources>

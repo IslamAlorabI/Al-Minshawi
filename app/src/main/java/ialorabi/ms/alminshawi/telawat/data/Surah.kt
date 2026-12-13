@@ -61,34 +61,62 @@ object SurahRepository {
         RevelationType.MAKKI, RevelationType.MAKKI, RevelationType.MAKKI, RevelationType.MAKKI
     )
 
-    private val surahJuz = listOf(
-        1, 1, 3, 4, 6, 7, 8, 9,
-        10, 11, 11, 12, 13, 13, 14, 14,
-        15, 15, 16, 16, 17, 17, 18, 18,
-        18, 19, 19, 20, 20, 21, 21, 21,
-        21, 22, 22, 22, 23, 23, 23, 24,
-        24, 25, 25, 25, 25, 26, 26, 26,
-        26, 26, 26, 27, 27, 27, 27, 27,
-        27, 28, 28, 28, 28, 28, 28, 28,
-        28, 28, 29, 29, 29, 29, 29, 29,
-        29, 29, 29, 29, 29, 30, 30, 30,
-        30, 30, 30, 30, 30, 30, 30, 30,
-        30, 30, 30, 30, 30, 30, 30, 30,
-        30, 30, 30, 30, 30, 30, 30, 30,
-        30, 30, 30, 30, 30, 30, 30, 30,
-        30, 30
+    private data class JuzStart(val surahId: Int, val ayah: Int)
+
+    // Ayah counts and juz starts from Tanzil Quran Metadata 1.0, © 2008–2009 Tanzil.info (CC BY).
+    // https://tanzil.net/docs/quran_metadata
+    private val ayahCounts = intArrayOf(
+        7, 286, 200, 176, 120, 165, 206, 75,
+        129, 109, 123, 111, 43, 52, 99, 128,
+        111, 110, 98, 135, 112, 78, 118, 64,
+        77, 227, 93, 88, 69, 60, 34, 30,
+        73, 54, 45, 83, 182, 88, 75, 85,
+        54, 53, 89, 59, 37, 35, 38, 29,
+        18, 45, 60, 49, 62, 55, 78, 96,
+        29, 22, 24, 13, 14, 11, 11, 18,
+        12, 12, 30, 52, 52, 44, 28, 28,
+        20, 56, 40, 31, 50, 40, 46, 42,
+        29, 19, 36, 25, 22, 17, 19, 26,
+        30, 20, 15, 21, 11, 8, 8, 19,
+        5, 8, 8, 11, 11, 8, 3, 9,
+        5, 4, 7, 3, 6, 3, 5, 4,
+        5, 6,
     )
 
-    // Surahs whose first ayah is also the first ayah of a juz
-    private val juzStartSurahIds = setOf(1, 15, 17, 21, 23, 46, 58, 67, 78)
+    private val juzStarts = listOf(
+        JuzStart(1, 1), JuzStart(2, 142), JuzStart(2, 253),
+        JuzStart(3, 93), JuzStart(4, 24), JuzStart(4, 148),
+        JuzStart(5, 82), JuzStart(6, 111), JuzStart(7, 88),
+        JuzStart(8, 41), JuzStart(9, 93), JuzStart(11, 6),
+        JuzStart(12, 53), JuzStart(15, 1), JuzStart(17, 1),
+        JuzStart(18, 75), JuzStart(21, 1), JuzStart(23, 1),
+        JuzStart(25, 21), JuzStart(27, 56), JuzStart(29, 46),
+        JuzStart(33, 31), JuzStart(36, 28), JuzStart(39, 32),
+        JuzStart(41, 47), JuzStart(46, 1), JuzStart(51, 31),
+        JuzStart(58, 1), JuzStart(67, 1), JuzStart(78, 1),
+    )
 
-    fun juzRange(surah: Surah): IntRange {
-        val next = surahs.getOrNull(surah.id) ?: return surah.juz..30
-        val endJuz = if (next.id in juzStartSurahIds) next.juz - 1 else next.juz
-        return surah.juz..endJuz
+    private val juzRanges = surahNames.indices.map { index ->
+        val surahId = index + 1
+        val first = juzStarts.indexOfLast {
+            it.surahId < surahId || (it.surahId == surahId && it.ayah == 1)
+        } + 1
+        val last = juzStarts.indexOfLast { it.surahId <= surahId } + 1
+        first..last
     }
 
+    fun juzRange(surah: Surah): IntRange = juzRanges[surah.id - 1]
+
     fun surahsInJuz(juz: Int): List<Surah> = surahs.filter { juz in juzRange(it) }
+
+    fun ayahRangeInJuz(surah: Surah, juz: Int): IntRange? {
+        if (juz !in juzRange(surah)) return null
+        val start = juzStarts[juz - 1]
+        val next = juzStarts.getOrNull(juz)
+        val first = if (start.surahId == surah.id) start.ayah else 1
+        val last = if (next?.surahId == surah.id) next.ayah - 1 else ayahCounts[surah.id - 1]
+        return first..last
+    }
 
     private val archiveFileNames = mapOf(
         3 to "\u0627\u0653\u0644 \u0639\u0645\u0631\u0627\u0646",
@@ -119,7 +147,7 @@ object SurahRepository {
             name = name,
             url = "${AUDIO_BASE_URL}${formattedId}.mp3",
             revelationType = revelationTypes[index],
-            juz = surahJuz[index],
+            juz = juzRanges[index].first,
             cacheKey = "${ARCHIVE_BASE_URL}${formattedId}-\u0633\u0648\u0631\u0629 ${archiveFileName}.mp3"
         )
     }

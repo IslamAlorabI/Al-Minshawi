@@ -80,7 +80,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
     val downloadingProgress: StateFlow<Map<Int, Float>> = PlaybackStore.downloads
-    val failedDownloads: StateFlow<Set<Int>> = PlaybackStore.failedDownloads
+    internal val juzDownloadBatches = PlaybackStore.juzDownloads.batches
 
     val downloadingSurahs: StateFlow<Set<Int>> = PlaybackStore.downloads
         .map { it.keys }
@@ -203,20 +203,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun availableDownloadBytes(): Long = AudioCache.availableDownloadBytes()
 
-    fun downloadJuz(juz: Int, onResult: (Boolean) -> Unit) {
+    internal fun downloadJuz(juz: Int, onResult: (JuzDownloadStart) -> Unit) {
         val request = sendCommand(PlaybackService.ACTION_DOWNLOAD_JUZ, juz = juz)
         if (request == null) {
-            onResult(false)
+            onResult(JuzDownloadStart.UNAVAILABLE)
             return
         }
         request.addListener(
             {
-                val accepted = runCatching { request.get().resultCode == SessionResult.RESULT_SUCCESS }
-                    .getOrDefault(false)
-                onResult(accepted)
+                val result = runCatching { request.get() }.getOrNull()
+                onResult(
+                    when {
+                        result?.resultCode == SessionResult.RESULT_SUCCESS -> JuzDownloadStart.ACCEPTED
+                        result?.extras?.getBoolean(PlaybackService.EXTRA_STORAGE_LOW) == true ->
+                            JuzDownloadStart.STORAGE_LOW
+                        else -> JuzDownloadStart.UNAVAILABLE
+                    }
+                )
             },
             ContextCompat.getMainExecutor(getApplication<Application>())
         )
+    }
+
+    internal fun cancelJuz(juz: Int) {
+        sendCommand(PlaybackService.ACTION_CANCEL_JUZ, juz = juz)
     }
 
     fun cancelDownload(surahId: Int) {

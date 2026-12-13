@@ -70,7 +70,7 @@
     <string name="guide_title">كيف تستخدم التطبيق؟</string>
     <string name="guide_favorites_title">المفضلة</string>
     <string name="guide_desc_favorite_toggle">اضغط مطولاً على السورة لإضافتها إلى المفضلة أو إزالتها منها.</string>
-    <string name="guide_download_juz">افتح تنزيل الأجزاء من أعلى الشاشة الرئيسية. يُحفظ تسجيل كل سورة يشملها الجزء كاملاً، حتى لو بدأت في جزء آخر أو امتدت إليه.</string>
+    <string name="guide_download_juz">افتح تحميل الأجزاء من أعلى الشاشة الرئيسية، ثم اضغط على أي جزء لمعرفة السور المتداخلة. تُحفظ تسجيلاتها كاملة.</string>
     <string name="guide_download_queue">افتح التنزيلات النشطة أسفل الشاشة الرئيسية لمتابعة التنزيلات أو إلغائها. عند تشغيل سورة غير محمّلة، يبدأ الصوت بعد اكتمال تنزيلها.</string>
     <string name="guide_export_audio">لحفظ نسخة خارج التطبيق، افتح الإعدادات ثم إدارة السور المخزنة وحفظها.</string>
     <string name="guide_resume_title">استئناف الاستماع</string>
@@ -89,29 +89,16 @@
     <string name="start_over">من البداية</string>
     <string name="favorite_long_press_hint">نصيحة: اضغط مطولاً على أي سورة لإضافتها إلى المفضلة</string>
     <string name="dismiss">إغلاق</string>
-    <string name="download_juz_title">تحميل جزء</string>
-    <string name="juz_downloaded_count">%1$d من %2$d سورة محملة</string>
-    <string name="download_juz_confirm_title">تحميل الجزء %d</string>
+    <string name="download_juz_title">تحميل الأجزاء</string>
     <string name="download_juz_calculating">جارٍ حساب الحجم…</string>
     <string name="download_action">تحميل</string>
 
     <string name="download_not_enough_space">لا توجد مساحة كافية على الجهاز</string>
-    <string name="juz_download_recordings">يُحفظ تسجيل كل سورة يشملها الجزء كاملاً، حتى لو امتدت السورة إلى جزء آخر.</string>
+    <string name="juz_download_recordings">تُحفظ السورة كاملة عند تحميل أي جزء يشملها.</string>
     <string name="juz_available_offline">متاح دون إنترنت</string>
-    <string name="juz_download_queue_status">%1$d قيد التنزيل · %2$d في الانتظار</string>
-    <string name="juz_retry_remaining">إعادة محاولة تنزيل السور المتبقية من الجزء %d</string>
-    <string name="juz_no_missing_downloads">جميع تسجيلات هذا الجزء محفوظة أو مدرجة في قائمة التنزيل.</string>
     <string name="juz_estimate_unavailable">تعذر تقدير حجم التنزيل.</string>
-    <string name="juz_estimated_size">حجم التنزيل نحو %s</string>
     <string name="juz_download_start_failed">تعذر بدء التنزيل. حاول مرة أخرى.</string>
     <string name="saved_to_device">حُفظ الملف</string>
-    <plurals name="juz_failed_downloads">
-        <item quantity="one">تعذّر تنزيل تسجيل واحد</item>
-        <item quantity="two">تعذّر تنزيل تسجيلين</item>
-        <item quantity="few">تعذّر تنزيل %d تسجيلات</item>
-        <item quantity="many">تعذّر تنزيل %d تسجيلاً</item>
-        <item quantity="other">تعذّر تنزيل %d تسجيل</item>
-    </plurals>
     <plurals name="juz_recordings_to_download">
         <item quantity="one">تسجيل واحد متبقٍ للتنزيل</item>
         <item quantity="two">تسجيلان متبقيان للتنزيل</item>
@@ -119,4 +106,27 @@
         <item quantity="many">%d تسجيلاً متبقياً للتنزيل</item>
         <item quantity="other">%d تسجيل متبقٍ للتنزيل</item>
     </plurals>
+    <string name="juz_view_details">عرض تفاصيل الجزء %d</string>
+    <string name="juz_shared_download">بعض التسجيلات ضمن تحميل آخر</string>
+    <string name="juz_retry">تعذّر التحميل. اضغط لإعادة المحاولة</string>
+    <string name="juz_cancel_download">إلغاء تحميل الجزء %d</string>
+    <string name="juz_recording_starts_in">تبدأ في الجزء %d</string>
+    <string name="juz_recording_ends_in">تمتد حتى الجزء %d</string>
+    <string name="juz_recording_spans_parts">تمتد من الجزء %1$d إلى %2$d</string>
+    <string name="juz_single_ayah">الآية %d</string>
+    <string name="juz_ayah_range">الآيات %1$d إلى %2$d</string>
+    <string name="juz_summary">المتاح دون إنترنت · %1$d من %2$d</string>
+    <string name="juz_pair">%1$s، %2$s</string>
+    <plurals name="juz_more">
+        <item quantity="one">%1$s وسورة أخرى</item>
+        <item quantity="two">%1$s وسورتان أخريان</item>
+        <item quantity="few">%1$s و%2$d سور أخرى</item>
+        <item quantity="many">%1$s و%2$d سورة أخرى</item>
+        <item quantity="other">%1$s و%2$d سورة أخرى</item>
+    </plurals>
+    <string name="juz_saved_name">%s محمّلة بالفعل</string>
+    <string name="juz_saved_names">تم تحميل %s</string>
+    <string name="juz_download">تحميل الجزء</string>
+    <string name="juz_download_size">تحميل الجزء · %s</string>
+    <string name="juz_downloading">جارٍ التحميل · %s</string>
 </resources>

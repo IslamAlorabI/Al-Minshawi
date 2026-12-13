@@ -82,11 +82,13 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_PLAY_SURAH = "action_play_surah"
         const val ACTION_DOWNLOAD_SURAH = "action_download_surah"
         const val ACTION_DOWNLOAD_JUZ = "action_download_juz"
+        const val ACTION_CANCEL_JUZ = "action_cancel_juz"
         const val ACTION_CANCEL_DOWNLOAD = "action_cancel_download"
         const val ACTION_CANCEL_ALL_DOWNLOADS = "action_cancel_all_downloads"
         const val ACTION_REFRESH_METADATA = "action_refresh_metadata"
         const val EXTRA_SURAH_ID = "surah_id"
         const val EXTRA_JUZ = "juz"
+        const val EXTRA_STORAGE_LOW = "storage_low"
 
         private const val BROWSE_ROOT = "root"
         private const val BROWSE_ALL_SURAHS = "all_surahs"
@@ -298,10 +300,12 @@ class PlaybackService : MediaLibraryService() {
                 false
             }
             currentDownloadingSurahId = null
+            downloadJob = null
             if (success) {
                 markSurahDownloaded(surah)
             }
             PlaybackStore.removeDownload(surah.id)
+            PlaybackStore.juzDownloads.finishRecording(surah.id, failed = !success)
             PlaybackStore.setPlayDownload(null)
             if (success) {
                 playDownloadOriginalItem = null
@@ -336,7 +340,6 @@ class PlaybackService : MediaLibraryService() {
 
     private fun markSurahDownloaded(surah: Surah) {
         AudioCache.markDownloaded(surah.id)
-        PlaybackStore.setDownloadFailed(surah.id, false)
         _mediaSession?.let { session ->
             session.notifyChildrenChanged(BROWSE_ALL_SURAHS, SurahRepository.surahs.size, null)
             for (juz in SurahRepository.juzRange(surah)) {
@@ -361,41 +364,59 @@ class PlaybackService : MediaLibraryService() {
         return availableBytes > 0 && estimatedBytes <= availableBytes
     }
 
-    // A whole juz is queued at once, so it skips the 10-download limit for single taps
-    private fun downloadJuz(juz: Int) {
-        val missing = SurahRepository.surahsInJuz(juz).filter(::canQueueDownload)
-        if (missing.isEmpty()) return
-        if (!hasDownloadSpace(missing.sumOf { RemoteSizes.knownSize(it) ?: 0L })) {
-            missing.forEach { PlaybackStore.setDownloadFailed(it.id, true) }
-            PlaybackStore.emit(PlaybackStore.Event.STORAGE_LOW)
-            return
+    private fun downloadJuz(juz: Int): SessionResult {
+        if (juz !in 1..30) return SessionResult(SessionError.ERROR_BAD_VALUE)
+        val batches = PlaybackStore.juzDownloads
+        if (batches.isPending(juz)) return SessionResult(SessionResult.RESULT_SUCCESS)
+
+        val missing = SurahRepository.surahsInJuz(juz).filterNot(AudioCache::isSurahCached)
+        if (missing.isEmpty()) return SessionResult(SessionResult.RESULT_SUCCESS)
+
+        val newSurahs = missing.filter(::canQueueDownload)
+        val newIds = newSurahs.mapTo(mutableSetOf()) { it.id }
+        val waitingIds = missing.map { it.id }.filter { id ->
+            id !in cancelledManualDownloads &&
+                (isManualDownloadPending(id) || id == currentDownloadingSurahId)
         }
-        missing.forEach { downloadSurahInBackground(it, enforceQueueLimit = false) }
+        val pendingIds = newIds + waitingIds
+        if (pendingIds.isEmpty()) return SessionResult(SessionError.ERROR_UNKNOWN)
+        if (newSurahs.isNotEmpty() && !hasDownloadSpace(newSurahs.sumOf { RemoteSizes.knownSize(it) ?: 0L })) {
+            return SessionResult(SessionError.ERROR_IO, Bundle().apply { putBoolean(EXTRA_STORAGE_LOW, true) })
+        }
+
+        batches.start(juz, pendingIds, newIds, missing.associate { it.id to RemoteSizes.knownSize(it) })
+        newSurahs.forEach(::queueManualDownload)
+        return SessionResult(SessionResult.RESULT_SUCCESS)
     }
 
-    fun downloadSurahInBackground(surah: Surah, enforceQueueLimit: Boolean = true) {
+    private fun downloadSurahInBackground(surah: Surah) {
         if (!canQueueDownload(surah)) return
-        
+
         val totalCount = manualDownloadJobs.size + downloadQueue.size
-        if (enforceQueueLimit && totalCount >= 10) {
+        if (totalCount >= 10) {
             PlaybackStore.emit(PlaybackStore.Event.QUEUE_LIMIT_REACHED)
             return
         }
-        PlaybackStore.setDownloadFailed(surah.id, false)
-        
+        queueManualDownload(surah)
+    }
+
+    private fun queueManualDownload(surah: Surah) {
         if (manualDownloadJobs.size >= MAX_PARALLEL_DOWNLOADS) {
             downloadQueue.add(surah)
             PlaybackStore.setDownloadProgress(surah.id, 0f)
-            return
+        } else {
+            startManualDownload(surah)
         }
-        
-        startManualDownload(surah)
     }
 
     private fun startManualDownload(surah: Surah) {
         val c = AudioCache.cache
+        PlaybackStore.setDownloadProgress(surah.id, 0.001f)
         manualDownloadJobs[surah.id] = serviceScope.launch {
-            PlaybackStore.setDownloadProgress(surah.id, 0.001f)
+            if (AudioCache.isSurahCached(surah)) {
+                finishManualDownload(surah, success = true, storageLow = false)
+                return@launch
+            }
             if (!hasDownloadSpace(RemoteSizes.knownSize(surah) ?: 0L)) {
                 finishManualDownload(surah, success = false, storageLow = true)
                 return@launch
@@ -454,12 +475,12 @@ class PlaybackService : MediaLibraryService() {
         if (success) {
             markSurahDownloaded(surah)
         } else {
-            PlaybackStore.setDownloadFailed(surah.id, true)
             PlaybackStore.emit(
                 if (storageLow) PlaybackStore.Event.STORAGE_LOW else PlaybackStore.Event.DOWNLOAD_FAILED
             )
         }
         PlaybackStore.removeDownload(surah.id)
+        PlaybackStore.juzDownloads.finishRecording(surah.id, failed = !success)
         processNextInQueue()
     }
 
@@ -468,6 +489,7 @@ class PlaybackService : MediaLibraryService() {
         if (queuedIndex != -1) {
             downloadQueue.removeAt(queuedIndex)
             PlaybackStore.removeDownload(surahId)
+            PlaybackStore.juzDownloads.finishRecording(surahId)
             return
         }
 
@@ -485,6 +507,7 @@ class PlaybackService : MediaLibraryService() {
                 cancelledManualDownloads.remove(surahId)
                 manualDownloadJobs.remove(surahId)
                 PlaybackStore.removeDownload(surahId)
+                PlaybackStore.juzDownloads.finishRecording(surahId)
                 processNextInQueue()
             }
         }
@@ -514,10 +537,12 @@ class PlaybackService : MediaLibraryService() {
             }
             playDownloadsBeingCancelled.remove(surahId)
             PlaybackStore.removeDownload(surahId)
+            PlaybackStore.juzDownloads.finishRecording(surahId)
         }
     }
 
     fun cancelAllDownloads() {
+        PlaybackStore.juzDownloads.clear()
         val queuedIds = downloadQueue.map { it.id }
         downloadQueue.clear()
         queuedIds.forEach { PlaybackStore.removeDownload(it) }
@@ -622,7 +647,10 @@ class PlaybackService : MediaLibraryService() {
         listOf(ACTION_REPEAT, ACTION_AUTO_NEXT, ACTION_PREV_SURAH, ACTION_NEXT_SURAH)
             .forEach { builder.add(SessionCommand(it, Bundle.EMPTY)) }
         if (controller.packageName == packageName) {
-            listOf(ACTION_PLAY_SURAH, ACTION_DOWNLOAD_SURAH, ACTION_DOWNLOAD_JUZ, ACTION_CANCEL_DOWNLOAD, ACTION_CANCEL_ALL_DOWNLOADS, ACTION_REFRESH_METADATA)
+            listOf(
+                ACTION_PLAY_SURAH, ACTION_DOWNLOAD_SURAH, ACTION_DOWNLOAD_JUZ, ACTION_CANCEL_JUZ,
+                ACTION_CANCEL_DOWNLOAD, ACTION_CANCEL_ALL_DOWNLOADS, ACTION_REFRESH_METADATA
+            )
                 .forEach { builder.add(SessionCommand(it, Bundle.EMPTY)) }
         }
         return builder.build()
@@ -917,7 +945,12 @@ class PlaybackService : MediaLibraryService() {
                     ACTION_DOWNLOAD_SURAH -> {
                         surahFromArgs(args)?.let { downloadSurahInBackground(it) }
                     }
-                    ACTION_DOWNLOAD_JUZ -> downloadJuz(args.getInt(EXTRA_JUZ, -1))
+                    ACTION_DOWNLOAD_JUZ ->
+                        return Futures.immediateFuture(downloadJuz(args.getInt(EXTRA_JUZ, -1)))
+                    ACTION_CANCEL_JUZ -> {
+                        val juz = args.getInt(EXTRA_JUZ, -1)
+                        PlaybackStore.juzDownloads.cancel(juz).forEach(::cancelManualDownload)
+                    }
                     ACTION_CANCEL_DOWNLOAD -> {
                         val surahId = args.getInt(EXTRA_SURAH_ID, -1)
                         if (surahId == currentDownloadingSurahId) cancelPlayDownload() else cancelManualDownload(surahId)

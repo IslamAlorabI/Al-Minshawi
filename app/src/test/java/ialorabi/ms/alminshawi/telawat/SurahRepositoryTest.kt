@@ -3,6 +3,7 @@ package ialorabi.ms.alminshawi.telawat
 import ialorabi.ms.alminshawi.telawat.data.RevelationType
 import ialorabi.ms.alminshawi.telawat.data.SurahRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,6 +59,35 @@ class SurahRepositoryTest {
     fun juzIncludesSurahsThatStartedEarlier() {
         assertEquals(listOf(2), surahsInJuz(2))
         assertEquals(listOf(2, 3), surahsInJuz(3))
+    }
+
+    @Test
+    fun juzNineDisplaysOnlyTheAyahsInsideItsBoundaries() {
+        val alAraf = surahs[6]
+        val alAnfal = surahs[7]
+        assertEquals(88..206, SurahRepository.ayahRangeInJuz(alAraf, 9))
+        assertEquals(1..40, SurahRepository.ayahRangeInJuz(alAnfal, 9))
+        assertEquals(1..87, SurahRepository.ayahRangeInJuz(alAraf, 8))
+        assertEquals(41..75, SurahRepository.ayahRangeInJuz(alAnfal, 10))
+        assertNull(SurahRepository.ayahRangeInJuz(alAnfal, 8))
+    }
+
+    @Test
+    fun juzAyahRangesAreContiguousAndCoverTheQuran() {
+        var ayahCount = 0
+        for (surah in surahs) {
+            var nextAyah = 1
+            for (juz in SurahRepository.juzRange(surah)) {
+                val ayahs = checkNotNull(SurahRepository.ayahRangeInJuz(surah, juz))
+                assertEquals(nextAyah, ayahs.first)
+                assertTrue(!ayahs.isEmpty())
+                ayahCount += ayahs.count()
+                nextAyah = ayahs.last + 1
+            }
+        }
+        assertEquals(6236, ayahCount)
+        assertEquals(142..252, SurahRepository.ayahRangeInJuz(surahs[1], 2))
+        assertEquals(1..6, SurahRepository.ayahRangeInJuz(surahs.last(), 30))
     }
 
     @Test
