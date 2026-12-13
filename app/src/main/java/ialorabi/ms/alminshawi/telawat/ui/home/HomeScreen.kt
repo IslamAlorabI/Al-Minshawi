@@ -2,34 +2,21 @@ package ialorabi.ms.alminshawi.telawat.ui.home
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,15 +83,34 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         }
     }
 
-    var searchQuery by remember { mutableStateOf("") }
-    var downloadFilter by remember { mutableStateOf(DownloadFilter.ALL) }
-    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var downloadFilter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
+    var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var filtersVisible by rememberSaveable { mutableStateOf(false) }
+    val hasFilters = downloadFilter != DownloadFilter.ALL || showFavoritesOnly
+    val focusManager = LocalFocusManager.current
+    fun closeSearch() {
+        focusManager.clearFocus()
+        searchQuery = ""
+        searching = false
+        filtersVisible = hasFilters
+    }
+    BackHandler(enabled = !showBottomSheet && !showJuzSheet && (searching || filtersVisible || hasFilters)) {
+        if (searching) closeSearch() else {
+            filtersVisible = false
+            downloadFilter = DownloadFilter.ALL
+            showFavoritesOnly = false
+        }
+    }
 
     val localizedSurahNames = stringArrayResource(R.array.surah_names)
-
-    val savedScrollIndex = remember { mutableIntStateOf(-1) }
-    val savedScrollOffset = remember { mutableIntStateOf(0) }
-    val isFilterActive = searchQuery.isNotEmpty() || downloadFilter != DownloadFilter.ALL || showFavoritesOnly
+    // Keep the library position separate from temporary results, including across rotations.
+    val resultsState = rememberLazyListState()
+    val showingResults = searching || hasFilters
+    LaunchedEffect(searchQuery, downloadFilter, showFavoritesOnly, showingResults) {
+        if (showingResults) resultsState.scrollToItem(0)
+    }
 
     val filteredSurahs = surahs.filter { surah ->
         val matchesSearch = SurahSearch.matches(
@@ -122,13 +128,6 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         val matchesFavorite = if (showFavoritesOnly) favoriteSurahIds.contains(surah.id) else true
         
         matchesSearch && matchesDownload && matchesFavorite
-    }
-
-    LaunchedEffect(isFilterActive) {
-        if (!isFilterActive && savedScrollIndex.intValue >= 0) {
-            listState.scrollToItem(savedScrollIndex.intValue, savedScrollOffset.intValue)
-            savedScrollIndex.intValue = -1
-        }
     }
 
     if (showBottomSheet && currentSurahId != null) {
@@ -228,8 +227,25 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 HomePortraitHeader(
+                    searching = searching,
+                    searchBar = {
+                        HomeSearchBar(
+                            query = searchQuery,
+                            searching = searching,
+                            hasFilters = hasFilters,
+                            filtersVisible = filtersVisible,
+                            onQueryChange = { searchQuery = it },
+                            onFocus = {
+                                searching = true
+                                filtersVisible = true
+                            },
+                            onBack = ::closeSearch,
+                            onToggleFilters = { filtersVisible = !filtersVisible }
+                        )
+                    },
                     onSettingsClick = {
                         context.startActivity(Intent(context, SettingsActivity::class.java))
                     },
@@ -245,42 +261,18 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                SearchBarSection(
-                    query = searchQuery,
-                    onQueryChange = {
-                        if (!isFilterActive) {
-                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                        }
-                        searchQuery = it
-                    },
+                SearchFilters(
+                    visible = filtersVisible,
+                    favorites = showFavoritesOnly,
                     downloadFilter = downloadFilter,
-                    onFilterChange = {
-                        if (!isFilterActive) {
-                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                        }
-                        downloadFilter = it
-                    },
-                    showFavoritesOnly = showFavoritesOnly,
-                    onFavoritesToggle = {
-                        if (!isFilterActive) {
-                            savedScrollIndex.intValue = listState.firstVisibleItemIndex
-                            savedScrollOffset.intValue = listState.firstVisibleItemScrollOffset
-                        }
-                        showFavoritesOnly = it
-                    }
-                )
-
-                HorizontalDivider(
-                    thickness = 2.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    onFavoritesToggle = { showFavoritesOnly = !showFavoritesOnly },
+                    onDownloadFilterChange = { downloadFilter = it }
                 )
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        state = listState,
+                        state = if (showingResults) resultsState else listState,
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
@@ -292,35 +284,45 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                    if (!isFilterActive) {
-                        item(key = "list_header") {
-                            HomeListHeader(
-                                showFavoriteHint = showFavoriteHint,
-                                onDismissFavoriteHint = dismissFavoriteHint
+                        if (!showingResults) {
+                            item(key = "list_header") {
+                                HomeListHeader(
+                                    showFavoriteHint = showFavoriteHint,
+                                    onDismissFavoriteHint = dismissFavoriteHint
+                                )
+                            }
+                        }
+                        items(filteredSurahs, key = { it.id }) { surah ->
+                            SurahItem(
+                                surah = surah,
+                                localizedName = localizedSurahNames.getOrElse(surah.id - 1) { _ -> surah.name },
+                                isCurrentSelected = currentSurahId == surah.id,
+                                isPlaying = isPlaying,
+                                isBuffering = isBuffering && currentSurahId == surah.id,
+                                isDownloading = downloadingSurahs.contains(surah.id),
+                                downloadProgress = downloadingProgress[surah.id] ?: 0f,
+                                isDownloaded = cachedSurahIds.contains(surah.id),
+                                isFavorite = favoriteSurahIds.contains(surah.id),
+                                onPlayClick = { viewModel.playSurah(surah, autoPlay = true) },
+                                onPauseClick = { viewModel.togglePlayPause() },
+                                onDownloadClick = { viewModel.downloadSurah(surah) },
+                                onCancelDownload = { viewModel.cancelDownload(surah.id) },
+                                onToggleFavorite = {
+                                    viewModel.toggleFavorite(surah.id)
+                                    if (showFavoriteHint) dismissFavoriteHint()
+                                }
                             )
                         }
-                    }
-                    items(filteredSurahs, key = { it.id }) { surah ->
-                        SurahItem(
-                            surah = surah,
-                            localizedName = localizedSurahNames.getOrElse(surah.id - 1) { _ -> surah.name },
-                            isCurrentSelected = currentSurahId == surah.id,
-                            isPlaying = isPlaying,
-                            isBuffering = isBuffering && currentSurahId == surah.id,
-                            isDownloading = downloadingSurahs.contains(surah.id),
-                            downloadProgress = downloadingProgress[surah.id] ?: 0f,
-                            isDownloaded = cachedSurahIds.contains(surah.id),
-                            isFavorite = favoriteSurahIds.contains(surah.id),
-                            onPlayClick = { viewModel.playSurah(surah, autoPlay = true) },
-                            onPauseClick = { viewModel.togglePlayPause() },
-                            onDownloadClick = { viewModel.downloadSurah(surah) },
-                            onCancelDownload = { viewModel.cancelDownload(surah.id) },
-                            onToggleFavorite = {
-                                viewModel.toggleFavorite(surah.id)
-                                if (showFavoriteHint) dismissFavoriteHint()
+                        if (filteredSurahs.isEmpty()) {
+                            item {
+                                Text(
+                                    stringResource(R.string.search_no_results),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        )
-                    }
+                        }
                     }
 
                     SnackbarHost(
@@ -376,124 +378,4 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         }
     }
 
-}
-
-@Composable
-fun SearchBarSection(
-    query: String, 
-    onQueryChange: (String) -> Unit, 
-    downloadFilter: DownloadFilter,
-    onFilterChange: (DownloadFilter) -> Unit,
-    showFavoritesOnly: Boolean,
-    onFavoritesToggle: (Boolean) -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val borderColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "searchBorderColor"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .border(2.dp, borderColor, RoundedCornerShape(50))
-    ) {
-        TextField(
-            value = query,
-            onValueChange = onQueryChange,
-            interactionSource = interactionSource,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.search_surahs)) },
-            leadingIcon = {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (downloadFilter == DownloadFilter.DOWNLOADED) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable { onFilterChange(if (downloadFilter == DownloadFilter.DOWNLOADED) DownloadFilter.ALL else DownloadFilter.DOWNLOADED) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDone,
-                                contentDescription = stringResource(R.string.filter_downloaded),
-                                tint = if (downloadFilter == DownloadFilter.DOWNLOADED) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    
-                    Surface(
-                        shape = CircleShape,
-                        color = if (downloadFilter == DownloadFilter.NOT_DOWNLOADED) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable { onFilterChange(if (downloadFilter == DownloadFilter.NOT_DOWNLOADED) DownloadFilter.ALL else DownloadFilter.NOT_DOWNLOADED) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudOff,
-                                contentDescription = stringResource(R.string.filter_not_downloaded),
-                                tint = if (downloadFilter == DownloadFilter.NOT_DOWNLOADED) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = if (showFavoritesOnly) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable { onFavoritesToggle(!showFavoritesOnly) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = stringResource(R.string.filter_favorites),
-                                tint = if (showFavoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(50),
-            colors = TextFieldDefaults.colors(
-                unfocusedContainerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                focusedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
-                focusedPlaceholderColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
-                cursorColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        )
-    }
-}
-
-enum class DownloadFilter {
-    ALL, DOWNLOADED, NOT_DOWNLOADED
 }

@@ -1,5 +1,11 @@
 package ialorabi.ms.alminshawi.telawat.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,9 +33,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +57,8 @@ import ialorabi.ms.alminshawi.telawat.ui.theme.FustatFontFamily
 
 @Composable
 internal fun HomePortraitHeader(
+    searching: Boolean,
+    searchBar: @Composable () -> Unit,
     onSettingsClick: () -> Unit,
     onInfoClick: () -> Unit,
     onDownloadJuzClick: () -> Unit
@@ -57,7 +67,8 @@ internal fun HomePortraitHeader(
     val density = LocalDensity.current
     val compactHeight = with(density) { windowSize.height.toDp() } < 500.dp
     val screenWidth = with(density) { windowSize.width.toDp() }
-    val headerHeight = if (compactHeight) 136.dp else (screenWidth * 0.62f).coerceIn(216.dp, 288.dp)
+    val portraitHeight = if (compactHeight) 84.dp else (screenWidth * 0.53f).coerceIn(176.dp, 248.dp)
+    val portraitAlpha by animateFloatAsState(if (searching) 0f else 1f, label = "portrait")
     val portraitWidth = if (compactHeight) 320.dp else 496.dp
     val backdrop = Color(0xFF25211D)
     val actions: @Composable () -> Unit = {
@@ -74,11 +85,9 @@ internal fun HomePortraitHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = headerHeight)
-            .background(backdrop),
-        propagateMinConstraints = true
+            .background(backdrop)
     ) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().alpha(portraitAlpha), contentAlignment = Alignment.Center) {
             Box(Modifier.widthIn(max = portraitWidth).fillMaxSize()) {
                 Image(
                     painter = painterResource(R.drawable.sheikh_photo),
@@ -106,41 +115,53 @@ internal fun HomePortraitHeader(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.78f),
                     0.3f to Color.Transparent,
-                    0.52f to Color.Transparent,
+                    0.42f to Color.Transparent,
                     1f to Color.Black.copy(alpha = 0.88f)
                 )
             )
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                )
-                .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(
-                text = stringResource(R.string.sheikh_name),
-                modifier = Modifier.weight(1f).semantics { heading() },
-                style = nameStyle.copy(
-                    fontFamily = FustatFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    shadow = Shadow(Color.Black, Offset(0f, 2f), blurRadius = 8f)
-                )
+        Column(
+            Modifier.fillMaxWidth().windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             )
-            if (compactHeight) {
+        ) {
+            AnimatedVisibility(
+                visible = !searching,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+            ) {
                 Row(
-                    modifier = Modifier.align(Alignment.Top),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) { actions() }
-            } else {
-                Column(
-                    modifier = Modifier.align(Alignment.Top),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) { actions() }
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = portraitHeight)
+                        .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = stringResource(R.string.sheikh_name),
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        style = nameStyle.copy(
+                            fontFamily = FustatFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            shadow = Shadow(Color.Black, Offset(0f, 2f), blurRadius = 8f)
+                        )
+                    )
+                    if (compactHeight) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Top),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) { actions() }
+                    } else {
+                        Column(
+                            modifier = Modifier.align(Alignment.Top),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) { actions() }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 14.dp)) {
+                searchBar()
             }
         }
     }
