@@ -1,6 +1,6 @@
 package ialorabi.ms.alminshawi.telawat.ui.home
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -48,12 +48,15 @@ internal fun HomeSearchBar(
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    val content = colors.onSurface
+    val container by animateColorAsState(
+        targetValue = if (searching) colors.secondaryContainer else colors.surfaceContainerHighest,
+        label = "searchFill"
+    )
+    val content = if (searching) colors.onSecondaryContainer else colors.onSurface
     Surface(
         shape = CircleShape,
-        color = colors.surfaceContainerHigh,
-        contentColor = content,
-        border = if (searching) BorderStroke(1.dp, colors.outlineVariant) else null
+        color = container,
+        contentColor = content
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
@@ -88,7 +91,7 @@ internal fun HomeSearchBar(
                                 Text(
                                     stringResource(if (searching) R.string.search_surahs else R.string.search_short),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.onSurfaceVariant,
+                                    color = content,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -128,11 +131,11 @@ internal fun SearchFilters(
         horizontalArrangement = Arrangement.spacedBy(if (showLabels) 8.dp else 0.dp, Alignment.CenterHorizontally)
     ) {
         SearchFilter(
-            Icons.Rounded.CloudDone, stringResource(R.string.filter_downloaded),
+            Icons.Rounded.CloudDone, stringResource(R.string.filter_saved),
             downloadFilter == DownloadFilter.DOWNLOADED, showLabels
         ) { onDownloadFilterChange(DownloadFilter.DOWNLOADED) }
         SearchFilter(
-            Icons.Rounded.CloudOff, stringResource(R.string.filter_not_downloaded),
+            Icons.Rounded.CloudOff, stringResource(R.string.filter_not_saved),
             downloadFilter == DownloadFilter.NOT_DOWNLOADED, showLabels
         ) { onDownloadFilterChange(DownloadFilter.NOT_DOWNLOADED) }
         SearchFilter(
@@ -158,7 +161,9 @@ private fun SearchFilter(
             label = { Text(label) },
             leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
             shape = CircleShape,
+            border = null,
             colors = FilterChipDefaults.filterChipColors(
+                containerColor = colors.surfaceContainerHigh,
                 selectedContainerColor = colors.secondaryContainer,
                 selectedLabelColor = colors.onSecondaryContainer,
                 selectedLeadingIconColor = colors.onSecondaryContainer

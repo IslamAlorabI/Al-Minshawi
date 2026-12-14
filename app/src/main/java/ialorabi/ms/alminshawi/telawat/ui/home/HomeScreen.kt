@@ -29,6 +29,7 @@ import ialorabi.ms.alminshawi.telawat.data.SurahRepository
 import ialorabi.ms.alminshawi.telawat.data.SurahSearch
 import ialorabi.ms.alminshawi.telawat.player.PlayerViewModel
 import ialorabi.ms.alminshawi.telawat.ui.player.FullScreenPlayer
+import ialorabi.ms.alminshawi.telawat.ui.player.IdleMiniPlayer
 import ialorabi.ms.alminshawi.telawat.ui.player.MiniPlayer
 import ialorabi.ms.alminshawi.telawat.ui.player.formatTime
 import kotlin.time.Duration.Companion.milliseconds
@@ -46,7 +47,6 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     val cachedSurahIds by viewModel.cachedSurahIds.collectAsState()
     val favoriteSurahIds by viewModel.favoriteSurahIds.collectAsState()
     val downloadingProgress by viewModel.downloadingProgress.collectAsState()
-    val pendingDownloadSurahId by viewModel.pendingDownloadSurahId.collectAsState()
     
     val context = LocalContext.current
 
@@ -67,7 +67,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     }
 
     var showBottomSheet by remember { mutableStateOf(false) }
-    var showJuzSheet by rememberSaveable { mutableStateOf(false) }
+    var showDownloadsSheet by rememberSaveable { mutableStateOf(false) }
     var showFavoriteHint by remember { mutableStateOf(!sharedPref.getBoolean("favorite_hint_dismissed", false)) }
     val dismissFavoriteHint = {
         showFavoriteHint = false
@@ -95,7 +95,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         searchQuery = ""
         searching = false
     }
-    BackHandler(enabled = !showBottomSheet && !showJuzSheet && (searching || hasFilters)) {
+    BackHandler(enabled = !showBottomSheet && !showDownloadsSheet && (searching || hasFilters)) {
         if (searching) closeSearch() else {
             downloadFilter = DownloadFilter.ALL
             showFavoritesOnly = false
@@ -161,10 +161,10 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         }
     }
 
-    if (showJuzSheet) {
-        JuzDownloadSheet(
+    if (showDownloadsSheet) {
+        DownloadsSheet(
             viewModel = viewModel,
-            onDismiss = { showJuzSheet = false }
+            onDismiss = { showDownloadsSheet = false }
         )
     }
 
@@ -203,7 +203,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
     }
     LaunchedEffect(Unit) {
         viewModel.downloadStorageLow.collect {
-            if (!showJuzSheet) {
+            if (!showDownloadsSheet) {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(storageLowMsg, duration = SnackbarDuration.Short)
             }
@@ -232,8 +232,11 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
         }
     }
 
-    val showFloatingPlayer = currentSurahId != null
+    val currentSurah = surahs.find { it.id == currentSurahId }
     var playerHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val bottomInsetPx = WindowInsets.safeDrawing.getBottom(density)
+    val playerOverlap = with(density) { (playerHeightPx - bottomInsetPx).coerceAtLeast(0).toDp() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -241,6 +244,8 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
             topBar = {
                 HomePortraitHeader(
                     searching = searching,
+                    downloadingProgress = downloadingProgress,
+                    savedSurahIds = cachedSurahIds,
                     searchBar = {
                         HomeSearchBar(
                             query = searchQuery,
@@ -257,7 +262,10 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                     onInfoClick = {
                         context.startActivity(Intent(context, GuideActivity::class.java))
                     },
-                    onDownloadJuzClick = { showJuzSheet = true }
+                    onDownloadsClick = {
+                        focusManager.clearFocus()
+                        showDownloadsSheet = true
+                    }
                 )
             }
         ) { padding ->
@@ -276,10 +284,7 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                             start = 16.dp,
                             end = 16.dp,
                             top = 8.dp,
-                            bottom = if (showFloatingPlayer && playerHeightPx > 0) {
-                                val navBarPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-                                with(LocalDensity.current) { (playerHeightPx - navBarPx).coerceAtLeast(0).toDp() } + 8.dp
-                            } else 8.dp
+                            bottom = playerOverlap + 8.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -339,41 +344,30 @@ fun AlMinshawiAppUi(viewModel: PlayerViewModel, openPlayerRequest: kotlinx.corou
                         )
                     }
 
-                    ActiveDownloadIndicator(
-                        downloadingSurahIds = downloadingSurahs,
-                        downloadingProgress = downloadingProgress,
-                        pendingDownloadSurahId = pendingDownloadSurahId,
-                        localizedSurahNames = localizedSurahNames,
-                        onCancelDownload = { viewModel.cancelDownload(it) },
-                        onCancelAll = { viewModel.cancelAllDownloads() },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(
-                                bottom = if (showFloatingPlayer && playerHeightPx > 0) {
-                                    val navBarPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-                                    with(LocalDensity.current) { (playerHeightPx - navBarPx).coerceAtLeast(0).toDp() } + 16.dp
-                                } else 16.dp
-                            )
-                    )
                 }
             }
         }
-        if (showFloatingPlayer) {
-            surahs.find { it.id == currentSurahId }?.let { currentSurah ->
-                MiniPlayer(
-                    surah = currentSurah,
-                    localizedSurahNames = localizedSurahNames,
-                    viewModel = viewModel,
-                    isPlaying = isPlaying,
-                    isBuffering = isBuffering,
-                    downloadingSurahs = downloadingSurahs,
-                    downloadingProgress = downloadingProgress,
-                    cachedSurahIds = cachedSurahIds,
-                    onOpenPlayer = { showBottomSheet = true },
-                    onHeightChanged = { playerHeightPx = it },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
+        if (currentSurah == null) {
+            IdleMiniPlayer(
+                savedSurahIds = cachedSurahIds,
+                downloadingSurahIds = downloadingSurahs,
+                onHeightChanged = { playerHeightPx = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        } else {
+            MiniPlayer(
+                surah = currentSurah,
+                localizedSurahNames = localizedSurahNames,
+                viewModel = viewModel,
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+                downloadingSurahs = downloadingSurahs,
+                downloadingProgress = downloadingProgress,
+                cachedSurahIds = cachedSurahIds,
+                onOpenPlayer = { showBottomSheet = true },
+                onHeightChanged = { playerHeightPx = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 

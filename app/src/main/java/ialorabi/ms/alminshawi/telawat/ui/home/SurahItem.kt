@@ -54,6 +54,18 @@ fun SurahItem(
     onToggleFavorite: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+    val isPlayingThisSurah = isCurrentSelected && isPlaying
+    val numberBackground = when {
+        isFavorite -> colors.primary
+        isCurrentSelected -> colors.inverseSurface
+        else -> colors.primary.copy(alpha = 0.1f)
+    }
+    val numberColor = when {
+        isFavorite -> colors.onPrimary
+        isCurrentSelected -> colors.inverseOnSurface
+        else -> colors.primary
+    }
     val cardShape = RoundedCornerShape(20.dp)
     Card(
         shape = cardShape,
@@ -93,16 +105,12 @@ fun SurahItem(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(numberShape)
-                    .background(
-                        if (isFavorite) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                    ),
+                    .background(numberBackground),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = surah.id.toString(),
-                    color = if (isFavorite) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.primary,
+                    color = numberColor,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -187,8 +195,8 @@ fun SurahItem(
                         onClick = { if (isCurrentSelected) onPauseClick() else onPlayClick() },
                         modifier = Modifier.size(40.dp)
                     ) {
-                        val icon = if (isCurrentSelected && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
-                        val desc = if (isCurrentSelected && isPlaying) stringResource(R.string.pause) else stringResource(R.string.play)
+                        val icon = if (isPlayingThisSurah) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+                        val desc = if (isPlayingThisSurah) stringResource(R.string.pause) else stringResource(R.string.play)
                         Icon(
                             imageVector = icon,
                             contentDescription = desc,

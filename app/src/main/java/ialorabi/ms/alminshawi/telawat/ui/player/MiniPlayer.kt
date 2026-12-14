@@ -1,5 +1,7 @@
 package ialorabi.ms.alminshawi.telawat.ui.player
 
+import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -29,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -36,10 +40,100 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import ialorabi.ms.alminshawi.telawat.R
 import ialorabi.ms.alminshawi.telawat.data.Surah
 import ialorabi.ms.alminshawi.telawat.player.PlayerViewModel
+import kotlinx.coroutines.delay
 import java.util.Locale
+
+private val MiniPlayerShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private const val DownloadHighlightLimit = 2
+private const val HighlightedDownloadsKey = "highlighted_download_ids"
+
+@Composable
+internal fun IdleMiniPlayer(
+    savedSurahIds: Set<Int>,
+    downloadingSurahIds: Set<Int>,
+    onHeightChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("AppConfig", Context.MODE_PRIVATE) }
+    var highlightedIds by remember(prefs) {
+        mutableStateOf(
+            prefs.getStringSet(HighlightedDownloadsKey, emptySet()).orEmpty()
+                .mapNotNull { it.toIntOrNull() }.toSet()
+        )
+    }
+    var pendingHighlights by remember { mutableStateOf(emptySet<Int>()) }
+    var previousDownloads by remember { mutableStateOf(emptySet<Int>()) }
+    var showSavedMessage by remember { mutableStateOf(false) }
+    var pulse by remember { mutableIntStateOf(0) }
+    val textScale = remember { Animatable(1f) }
+
+    LaunchedEffect(downloadingSurahIds, savedSurahIds) {
+        val completed = pendingHighlights.intersect(savedSurahIds)
+        if (completed.isNotEmpty()) {
+            highlightedIds += completed
+            prefs.edit { putStringSet(HighlightedDownloadsKey, highlightedIds.map(Int::toString).toSet()) }
+        }
+        pendingHighlights = pendingHighlights.intersect(downloadingSurahIds) - completed
+        val available = (DownloadHighlightLimit - highlightedIds.size - pendingHighlights.size).coerceAtLeast(0)
+        val starting = (downloadingSurahIds - previousDownloads - savedSurahIds - highlightedIds).take(available)
+        previousDownloads = downloadingSurahIds
+        pendingHighlights += starting
+        if (completed.isNotEmpty() || starting.isNotEmpty()) {
+            showSavedMessage = completed.isNotEmpty()
+            pulse++
+        }
+    }
+
+    LaunchedEffect(pulse) {
+        if (pulse == 0) return@LaunchedEffect
+        textScale.snapTo(1f)
+        textScale.animateTo(1.14f, tween(180))
+        delay(if (showSavedMessage) 450L else 160L)
+        textScale.animateTo(1f, tween(240))
+        showSavedMessage = false
+    }
+
+    val status = when {
+        showSavedMessage -> R.string.mini_player_download_saved
+        downloadingSurahIds.isNotEmpty() -> R.string.mini_player_downloading
+        savedSurahIds.isNotEmpty() -> R.string.mini_player_choose_surah
+        else -> R.string.mini_player_no_saved_surahs
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().onSizeChanged { onHeightChanged(it.height) },
+        shape = MiniPlayerShape,
+        color = colors.secondaryContainer,
+        tonalElevation = 4.dp
+    ) {
+        Row(
+            modifier = Modifier.navigationBarsPadding()
+                .heightIn(min = 76.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).background(colors.surfaceContainerHigh, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = colors.onSurfaceVariant)
+            }
+            val labelStyle = MaterialTheme.typography.bodyLarge
+            Text(
+                stringResource(status),
+                style = labelStyle,
+                fontSize = labelStyle.fontSize * textScale.value,
+                fontWeight = if (textScale.value > 1f) FontWeight.Bold else FontWeight.Normal
+            )
+        }
+    }
+}
 
 // Separate restart scope: position ticks (10x/sec) recompose only the mini player, not the whole screen
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -85,9 +179,9 @@ internal fun MiniPlayer(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .clip(MiniPlayerShape)
                 .clickable { onOpenPlayer() },
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            shape = MiniPlayerShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
             tonalElevation = 4.dp
         ) {

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledIconButton
@@ -33,7 +32,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -58,10 +61,12 @@ import ialorabi.ms.alminshawi.telawat.ui.theme.FustatFontFamily
 @Composable
 internal fun HomePortraitHeader(
     searching: Boolean,
+    downloadingProgress: Map<Int, Float>,
+    savedSurahIds: Set<Int>,
     searchBar: @Composable () -> Unit,
     onSettingsClick: () -> Unit,
     onInfoClick: () -> Unit,
-    onDownloadJuzClick: () -> Unit
+    onDownloadsClick: () -> Unit
 ) {
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
@@ -71,10 +76,19 @@ internal fun HomePortraitHeader(
     val portraitAlpha by animateFloatAsState(if (searching) 0f else 1f, label = "portrait")
     val portraitWidth = if (compactHeight) 320.dp else 496.dp
     val backdrop = Color(0xFF25211D)
+    val activeIds = downloadingProgress.keys
+    var sessionIds by remember { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(activeIds) {
+        sessionIds = if (activeIds.isEmpty()) emptySet() else sessionIds + activeIds
+    }
+    val finishedCount = sessionIds.count { it !in activeIds && it in savedSurahIds }
+    val progress = if (activeIds.isEmpty()) 0f
+        else (downloadingProgress.values.sum() + finishedCount) / (activeIds.size + finishedCount)
+
     val actions: @Composable () -> Unit = {
         PortraitAction(Icons.Rounded.Settings, stringResource(R.string.settings), onSettingsClick)
         PortraitAction(Icons.Rounded.Info, stringResource(R.string.guide_title), onInfoClick)
-        PortraitAction(Icons.Rounded.Download, stringResource(R.string.download_juz_title), onDownloadJuzClick)
+        HomeDownloadButton(activeIds.size, progress, besideSearch = false, onClick = onDownloadsClick)
     }
     val nameStyle = if (compactHeight) {
         MaterialTheme.typography.headlineSmall
@@ -160,13 +174,18 @@ internal fun HomePortraitHeader(
                     }
                 }
             }
-            Box(
+            Row(
                 Modifier.fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 1f - portraitAlpha.coerceIn(0f, 1f)))
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = if (searching) 4.dp else 14.dp)
+                    .padding(top = 8.dp, bottom = if (searching) 4.dp else 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                searchBar()
+                Box(Modifier.weight(1f)) { searchBar() }
+                if (searching && activeIds.isNotEmpty()) {
+                    HomeDownloadButton(activeIds.size, progress, besideSearch = true, onClick = onDownloadsClick)
+                }
             }
         }
     }

@@ -35,6 +35,12 @@
     <string name="save_failed">Save failed</string>
     <string name="filter_downloaded">Downloaded</string>
     <string name="filter_not_downloaded">Not Downloaded</string>
+    <string name="filter_saved">Saved</string>
+    <string name="filter_not_saved">Not saved</string>
+    <string name="mini_player_choose_surah">Choose a surah from the list</string>
+    <string name="mini_player_no_saved_surahs">No downloaded recitations</string>
+    <string name="mini_player_downloading">Downloading…</string>
+    <string name="mini_player_download_saved">Recitation saved</string>
 
     <string name="sleep_timer">Sleep Timer</string>
     <string name="sleep_timer_off">Off</string>
@@ -59,6 +65,13 @@
     <string name="revelation_madani">Madani</string>
     <string name="juz_label">Juz\' %d</string>
     <string name="active_downloads">Active Downloads</string>
+    <string name="downloads_sheet_title">Downloads</string>
+    <string name="active_downloads_tab">Active</string>
+    <string name="no_active_downloads">No downloads in progress</string>
+    <plurals name="active_download_count">
+        <item quantity="one">%d download in progress</item>
+        <item quantity="other">%d downloads in progress</item>
+    </plurals>
     <string name="cancel_download">Cancel Download</string>
     <string name="download_and_play">Download and play</string>
     <string name="download_surah">Download Surah</string>
@@ -74,8 +87,8 @@
     <string name="guide_title">How to use the app?</string>
     <string name="guide_favorites_title">Favorites</string>
     <string name="guide_desc_favorite_toggle">Touch and hold a surah to add it to Favorites or remove it.</string>
-    <string name="guide_download_juz">Open juz downloads from the top of Home and tap a juz to see which surahs span other parts. Shared surahs are saved as full recordings.</string>
-    <string name="guide_download_queue">Open Active Downloads at the bottom of Home to check progress or cancel downloads. If you tap Play on an uncached surah, playback starts after its download finishes.</string>
+    <string name="guide_download_juz">Open Downloads at the top of Home, then select Download by juz. Tap a juz to see which surahs span other parts. Shared surahs are saved as full recordings.</string>
+    <string name="guide_download_queue">Tap the download icon at the top of Home to check progress or cancel downloads. If you tap Play on an uncached surah, playback starts after its download finishes.</string>
     <string name="guide_export_audio">To keep a copy outside the app, open Settings, then Manage and Save Cached Surahs.</string>
     <string name="guide_resume_title">Resume listening</string>
     <string name="guide_resume">When you return to an unfinished surah, playback can pick up from your saved position. Use Start over to return to the beginning.</string>

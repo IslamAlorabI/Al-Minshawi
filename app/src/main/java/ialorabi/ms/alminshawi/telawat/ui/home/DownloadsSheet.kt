@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,8 +33,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ialorabi.ms.alminshawi.telawat.R
 import ialorabi.ms.alminshawi.telawat.data.Surah
@@ -65,11 +70,16 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JuzDownloadSheet(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
+internal fun DownloadsSheet(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
+    var showJuz by rememberSaveable { mutableStateOf(false) }
     var selectedJuz by rememberSaveable { mutableStateOf<Int?>(null) }
     var storageLow by remember { mutableStateOf(false) }
+    @Suppress("DEPRECATION")
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val juzListState = rememberLazyListState()
     val cachedIds by viewModel.cachedSurahIds.collectAsState()
     val downloads by viewModel.downloadingProgress.collectAsState()
+    val pendingDownloadSurahId by viewModel.pendingDownloadSurahId.collectAsState()
     val batches by viewModel.juzDownloadBatches.collectAsState()
     val surahsByJuz = remember { (1..30).associateWith(SurahRepository::surahsInJuz) }
     val idsByJuz = remember { surahsByJuz.mapValues { (_, surahs) -> surahs.map { it.id }.toSet() } }
@@ -81,48 +91,94 @@ fun JuzDownloadSheet(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
         viewModel.downloadStorageLow.collect { storageLow = true }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = stringResource(R.string.download_juz_title),
+                text = stringResource(R.string.downloads_sheet_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp)
             )
-            Text(
-                text = stringResource(R.string.juz_summary, completed, idsByJuz.size),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
-            )
-            LinearProgressIndicator(
-                progress = { completed.toFloat() / idsByJuz.size },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp),
-                gapSize = 0.dp,
-                drawStopIndicator = {}
-            )
+            PrimaryTabRow(
+                selectedTabIndex = if (showJuz) 1 else 0,
+                containerColor = Color.Transparent
+            ) {
+                Tab(
+                    selected = !showJuz,
+                    onClick = { showJuz = false },
+                    text = { Text(stringResource(R.string.active_downloads_tab)) }
+                )
+                Tab(
+                    selected = showJuz,
+                    onClick = { showJuz = true },
+                    text = { Text(stringResource(R.string.download_juz_title)) }
+                )
+            }
             if (storageLow) {
                 Text(
                     text = stringResource(R.string.download_not_enough_space),
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                 )
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
-            LazyColumn(contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(surahsByJuz.keys.toList(), key = { it }) { juz ->
-                    JuzDownloadRow(
-                        juz = juz,
-                        surahs = surahsByJuz.getValue(juz),
-                        names = names,
-                        cachedIds = cachedIds,
-                        status = juzDownloadStatus(idsByJuz.getValue(juz), cachedIds, downloads, batches[juz]),
-                        onOpen = {
-                            storageLow = false
-                            selectedJuz = juz
-                        },
-                        onCancel = { viewModel.cancelJuz(juz) }
-                    )
-                    if (juz != 30) HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+            if (showJuz) {
+                LazyColumn(state = juzListState, contentPadding = PaddingValues(vertical = 4.dp)) {
+                    item(key = "juz_summary") {
+                        Text(
+                            text = stringResource(R.string.juz_summary, completed, idsByJuz.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp)
+                        )
+                        LinearProgressIndicator(
+                            progress = { completed.toFloat() / idsByJuz.size },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+                    }
+                    items(surahsByJuz.keys.toList(), key = { it }) { juz ->
+                        JuzDownloadRow(
+                            juz = juz,
+                            surahs = surahsByJuz.getValue(juz),
+                            names = names,
+                            cachedIds = cachedIds,
+                            status = juzDownloadStatus(idsByJuz.getValue(juz), cachedIds, downloads, batches[juz]),
+                            onOpen = {
+                                storageLow = false
+                                selectedJuz = juz
+                            },
+                            onCancel = { viewModel.cancelJuz(juz) }
+                        )
+                        if (juz != 30) HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+                    }
+                }
+            } else {
+                LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (downloads.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.no_active_downloads),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            } else {
+                                ActiveDownloadsPanel(
+                                    downloadingProgress = downloads,
+                                    pendingDownloadSurahId = pendingDownloadSurahId,
+                                    localizedSurahNames = names,
+                                    onCancelDownload = viewModel::cancelDownload,
+                                    onCancelAll = viewModel::cancelAllDownloads
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
