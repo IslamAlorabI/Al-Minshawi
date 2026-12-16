@@ -53,9 +53,11 @@ fun AlMinshawiTheme(
         if (darkTheme) DarkColors else LightColors
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    AutoFitLayout {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

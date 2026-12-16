@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.semantics.Role
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -48,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import ialorabi.ms.alminshawi.telawat.ui.theme.AlMinshawiTheme
+import ialorabi.ms.alminshawi.telawat.ui.theme.LayoutFitPreference
 import ialorabi.ms.alminshawi.telawat.player.AudioCache
 import ialorabi.ms.alminshawi.telawat.data.SurahRepository
 import java.util.Locale
@@ -77,6 +81,7 @@ class SettingsActivity : AppCompatActivity() {
         setContent {
             AlMinshawiTheme {
                 val sharedPrefs = getSharedPreferences("app_settings", MODE_PRIVATE)
+                val autoFitEnabled by LayoutFitPreference.enabledState()
 
                 var currentLang by remember {
                     mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
@@ -199,6 +204,15 @@ class SettingsActivity : AppCompatActivity() {
                                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
                                 currentTheme = AppCompatDelegate.MODE_NIGHT_NO
                             }
+                        )
+
+                        SettingOption(
+                            label = stringResource(R.string.layout_auto_fit),
+                            description = stringResource(R.string.layout_auto_fit_description),
+                            icon = { Icon(Icons.Rounded.FitScreen, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            isSelected = autoFitEnabled,
+                            showSwitch = true,
+                            onClick = { LayoutFitPreference.setEnabled(this@SettingsActivity, !autoFitEnabled) }
                         )
 
                         Spacer(modifier = Modifier.height(24.dp))
@@ -523,15 +537,22 @@ fun SettingOption(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    icon: @Composable (() -> Unit)? = null
+    icon: @Composable (() -> Unit)? = null,
+    description: String? = null,
+    showSwitch: Boolean = false
 ) {
     val optionShape = MaterialTheme.shapes.medium
+    val interaction = if (showSwitch) {
+        Modifier.toggleable(value = isSelected, role = Role.Switch, onValueChange = { onClick() })
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(optionShape)
-            .clickable { onClick() },
+            .then(interaction),
         shape = optionShape,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     ) {
@@ -540,16 +561,22 @@ fun SettingOption(
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) {
-                    icon()
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
+            icon?.invoke()
+            Column(modifier = Modifier.weight(1f)) {
                 Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                if (description != null) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalContentColor.current.copy(alpha = 0.8f)
+                    )
+                }
             }
-            if (isSelected) {
+            if (showSwitch) {
+                Switch(checked = isSelected, onCheckedChange = null)
+            } else if (isSelected) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,

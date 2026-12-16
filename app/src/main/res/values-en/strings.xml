@@ -22,6 +22,8 @@
     <string name="app_language">App Language</string>
     <string name="system_default">System Default</string>
     <string name="system_default_mode">System Default</string>
+    <string name="layout_auto_fit">Auto-fit layout</string>
+    <string name="layout_auto_fit_description">Improves the layout on narrow screens.</string>
     <string name="storage">Storage</string>
     <string name="clear_cache">Clear Cached Audio</string>
     <string name="manage_cache">Manage and Save Cached Surahs</string>

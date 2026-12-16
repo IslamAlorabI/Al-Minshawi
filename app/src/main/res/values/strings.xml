@@ -22,6 +22,8 @@
     <string name="app_language">لغة التطبيق</string>
     <string name="system_default">حسب النظام</string>
     <string name="system_default_mode">حسب النظام</string>
+    <string name="layout_auto_fit">ملاءمة الواجهة تلقائيًا</string>
+    <string name="layout_auto_fit_description">عرض المحتوى بشكل أفضل على الشاشات الضيقة.</string>
     <string name="storage">التخزين</string>
     <string name="clear_cache">مسح الملفات الصوتية المخزنة</string>
     <string name="manage_cache">إدارة السور المخزنة وحفظها</string>
